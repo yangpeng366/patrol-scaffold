@@ -6,7 +6,7 @@
 
 可复用、供应商无关的「定时巡检」自动化脚手架（Codex skill）。
 
-**版本：0.2.0**（2026-11-11）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
+**版本：0.3.0**（2026-11-30）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
 [`docs/releasing.md`](docs/releasing.md)；版本事实源是 [`VERSION`](VERSION)。
 
 从一套在用的飞书巡检定时任务系统抽象而来。核心洞察：整套巡检链路里只有最顶层的
@@ -99,7 +99,7 @@ pwsh -File patrol-loop.ps1 -TasksFile sample-tasks.json -Once -DryRun
 > dsh 的 auto 模式，**必须先做映射**（停跑行换标记，或改 `itemIsDue`），否则已停行会被每 60 分钟
 > 唤醒一次。本仓不改兄弟仓，门禁 `tests/verify-disabled-scheduling.ps1` 只钉本仓口径。
 
-## Provider 支持边界（0.2.0 实测）
+## Provider 支持边界（0.2.0 实测，0.3.0 未改 provider 面）
 
 | provider | kind | 凭据 / 网络 | 契约自测 | 本仓离线覆盖 | 写回行为 |
 |---|---|---|---|---|---|
@@ -255,8 +255,8 @@ $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.c
 $skillDir  = Join-Path $codexHome 'skills\patrol-scaffold'
 
 # 新装：从发布归档（或 skill-installer / 直接拷目录，三种等价）
-Expand-Archive -LiteralPath patrol-scaffold-0.2.0.zip -DestinationPath $env:TEMP\rel
-Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.2.0 $skillDir
+Expand-Archive -LiteralPath patrol-scaffold-0.3.0.zip -DestinationPath $env:TEMP\rel
+Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.3.0 $skillDir
 
 # 装完先证「装对了」：安装目录 vs 本仓 HEAD 逐文件 SHA256
 #   （缺文件 / 内容漂移 / BOM / 多余源码文件 / 不可读 → exit 1 并点名；运行时产物不算漂移也不删）
@@ -279,7 +279,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 
 ## 文件
 
-- `VERSION` — 版本唯一事实源（`0.2.0`，无 `v` 前缀；tag 才带 `v`）
+- `VERSION` — 版本唯一事实源（`0.3.0`，无 `v` 前缀；tag 才带 `v`）
 - `CHANGELOG.md` — 变更说明（Added / Changed / Fixed / Known limits，按版本分节）
 - `docs/releasing.md` — 发布手册：十道本地门禁与期望输出、打包与归档校验、安装后自检（§3.1）、安装 / 升级 / 回滚、SKIP 政策
 - `scripts/build-release.ps1` — 可复现打包 + 归档自证（清单 / 逐条哈希 / 禁入模式 / HEAD-blob 排除用户改动 / 产物密钥扫描）

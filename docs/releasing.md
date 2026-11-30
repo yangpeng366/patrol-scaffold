@@ -1,4 +1,4 @@
-# 发布与安装（v0.2.0）
+# 发布与安装（v0.3.0）
 
 > 本仓没有 `package.json`，也没有编译步骤：**发布物 = 仓库受控文件的 zip 归档**。
 > 因此发布流程只有三件事：改版本、跑门禁、打包并自证。本文是这条流程的唯一操作手册；
@@ -10,9 +10,9 @@
 
 | 事实源 | 形态 | 谁改 |
 |---|---|---|
-| `VERSION` | 单行 `0.2.0`（`x.y.z`，无 `v` 前缀） | 发布人，每次发布一处 |
-| `CHANGELOG.md` | `## [0.2.0] - 2026-11-11` 一节 | 发布人，与 VERSION 同步 |
-| git tag | `v0.2.0`（带 `v`） | **维护者验收后手工打**，脚本不 tag、不 push |
+| `VERSION` | 单行 `0.3.0`（`x.y.z`，无 `v` 前缀） | 发布人，每次发布一处 |
+| `CHANGELOG.md` | `## [0.3.0] - 2026-11-30` 一节 | 发布人，与 VERSION 同步 |
+| git tag | `v0.3.0`（带 `v`） | **维护者验收后手工打**，脚本不 tag、不 push |
 
 `VERSION` 是唯一事实源：`scripts/build-release.ps1 -Version <x.y.z>` 只做一致性确认，
 值不同直接失败——不允许用命令行参数偷偷改版本。
@@ -67,21 +67,21 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1           # 默认：分页/
 pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 78 行并逐行归一（本机人工触发）
 ```
 
-### 1.1 期望输出（0.2.0 实测，2026-11-11；bitable 只读闸门一行 2026-11-13 复测，pwsh 7.6.5 / windows）
+### 1.1 期望输出（0.3.0 实测，2026-11-30，pwsh 7.6.5 / windows；全表本轮重跑，非沿用 0.2.0 数字）
 
 | 命令 | 判定行 | 判红标准 |
 |---|---|---|
 | `verify-adapter-spec.ps1` | `summary pass=5 fail=0 skip=0 warnings=0` + `summary selftest pass=8 fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
 | `adapter-contract-test.ps1` | `summary pass=3 skip=2 fail=0` | `fail>0` |
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
-| `verify-item-parity-e2e.ps1` | `summary items=7 fields-per-item=17 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
+| `verify-item-parity-e2e.ps1` | `summary items=7 fields-per-item=20 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-provider-isolation.ps1` | `summary pass=12 fail=0` | `fail>0` |
 | `verify-csv-file-adapter.ps1` | `summary pass=43 fail=0` | `fail>0` |
 | `verify-command-adapter.ps1` | `summary pass=45 fail=0` | `fail>0` |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
 | `verify-state-externalization.ps1` | `state externalization: PASS` | 任意断言 FAIL |
-| `verify-install-drift.ps1` | `summary selftest pass=16 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0` | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
-| `verify-bitable-live.ps1` | 默认路径 `summary pass=6 skip=1 fail=0`（`-Live` 时 `pass=14 skip=0 fail=0`） | `fail>0`（缺凭据只 SKIP，不算红） |
+| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 68，干净安装即 `checked=68 ok=68`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
+| `verify-bitable-live.ps1` | 默认路径 `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，本轮未复测；0.2.0 记录为 `pass=14 skip=0 fail=0`） | `fail>0`（缺凭据只 SKIP，不算红） |
 | `verify-gate-claim-counts.ps1` | 六道闸门各自 `summary pass=N fail=0`（有 `RESULT: PASS` 的闸门须为 PASS；`verify-command-adapter` 只打 summary）+ 末尾 `measured  : doc-gate=passN / interval-zero=passN / scan-scope=passN / disabled-scheduling=passN / writeback-plan=passN / command-adapter=passN` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
 
 `adapter-contract-test` 的 `pass=3 skip=2` 是本版**正常**结果，不是缺陷：`command` / `csv-file` /
@@ -121,7 +121,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - 发布物结构：
 
 ```
-patrol-scaffold-0.2.0/
+patrol-scaffold-0.3.0/
   VERSION  CHANGELOG.md  README.md  SKILL.md  LICENSE
   SHA256SUMS.txt          ← 逐文件 SHA256（跨机器比对用这个）
   adapters/  docs/  references/  schemas/  scripts/  tests/  .github/  .githooks/  .gitignore
@@ -188,8 +188,8 @@ sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.2.0.zip.sha256
 
 ```powershell
 # 方式一：从发布归档（推荐给外部使用者）——$skillDir 先用 §1 那两行解析
-Expand-Archive -LiteralPath patrol-scaffold-0.2.0.zip -DestinationPath $env:TEMP\rel
-Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.2.0 $skillDir
+Expand-Archive -LiteralPath patrol-scaffold-0.3.0.zip -DestinationPath $env:TEMP\rel
+Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.3.0 $skillDir
 
 # 方式二：skill-installer 从本仓安装（推荐给本机开发者）
 #   调用 skill-installer skill，传入本 repo 路径
@@ -228,7 +228,7 @@ pwsh -NoProfile -File <repo>\scripts\sync-install.ps1 -InstalledPath $skillDir  
 pwsh -NoProfile -File <repo>\tests\verify-install-sync.ps1
 ```
 
-- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.2.0 为 66；
+- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 68；
   少装一个文件会变成 `missing` 并 `fail=1`）。`ok` 只数**受控文件**里没被点名的个数，清单外多出的
   `extra` 不计入——所以装了本地扩展时 `ok` 仍等于 `checked`，不会出现负数。`N` 随 HEAD 增长，**别把它当常量背**——对不上就先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`exit 1`**：有漂移，逐条 `[FAIL] <kind> <path>` 点名。`kind` 只有六种：`missing`（缺文件）、
@@ -361,8 +361,8 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1 -Provider tencent-docs
 ## 6. 打 tag 与发布（维护者手工，脚本不做）
 
 ```bash
-git tag -a v0.2.0 -m "patrol-scaffold 0.2.0"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "patrol-scaffold 0.3.0"
+git push origin v0.3.0
 ```
 
 前提：§1 门禁全绿 + §2 归档 `RESULT: PASS` + `git status --short` 只剩**已知**改动
