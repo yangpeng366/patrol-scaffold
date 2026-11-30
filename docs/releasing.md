@@ -171,6 +171,19 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 日期 | 版本 | base commit | 文件数 | 归档 | 字节 | sha256（前 8） | 复现 | RESULT |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-23 | 0.2.0 | `d28890e` | 66（+`SHA256SUMS.txt` = 67 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.2.0.zip` | 337531 | `aa113a27` | 同机连跑两次 sha256 相同 | `PASS`（12/12 verify ok） |
+| 2026-11-30 | 0.3.0 | `1d2be7d` | 68（+`SHA256SUMS.txt` = 69 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip` | 353205 | `4df24632` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+
+0.3.0 这次 13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
+`archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
+`user-changes-out` / `artifact-secrets`（`pass=8 fail=0 skip=2 hits=0`）。归档解包后交 `verify-install-drift`
+实检：`checked=68 ok=68 fail=0 missing=0 content=0 bom=0 extra=0`（0.2.0 归档在同一项上曾报 8 条 `content`
+仅换行符不同，本版已修，见 §2.1 `tracked-from-head`）。
+
+```
+sha256  4df24632c3abe792a179d719b496c9a18b94f82d6adc8d3b7f2dc69a744b1faf
+sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：<clean>；sourced 68/68 受控文件取自 HEAD blob
+```
 
 0.2.0 那次 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `archive-clean` / `archive-version` /
