@@ -11,11 +11,12 @@
     1) 定版本：读 VERSION（唯一事实源），要求 CHANGELOG.md 里真有 `## [<version>]` 一节。
     2) 定清单：`git ls-files`（受控）+ 未跟踪且未被 .gitignore 忽略的文件（需 -IncludeUntracked 显式确认），
        逐条校验路径相对、文件存在且非空；所有 adapter 的 module 必须在这份清单里。
-    3) 定内容：用户自有改动（默认 `scripts/sample-tasks.json`）**不采用工作区字节**，
-       改为从 HEAD 取 blob。理由是它是用户的未提交改动，不属于本次发布；
-       这条不是口头承诺——打包后逐字节比对 HEAD blob（见「验证」）。
+    3) 定内容：受控文件一律**从 HEAD 取 blob 字节**，不采用工作区字节——工作区可能是 `core.autocrlf`
+       取出来的 CRLF，也可能带着未提交改动，二者都不属于本次发布。这条不是口头承诺——
+       打包后逐条比对 HEAD blob（见「验证」里的 `tracked-from-head`）。只有未跟踪文件
+       （需 -IncludeUntracked 显式确认）才从工作区拷，并在报告里点名。
     4) 打包 + 自证：按路径排序、固定时间戳写 zip，附 SHA256SUMS.txt，
-       再重新打开 zip 校验：条目集合 == 清单、逐条哈希、禁入模式（.git / state / downloads /
+       再重新打开 zip 校验：条目集合 == 清单、逐条哈希、受控条目 == HEAD blob、禁入模式（.git / state / downloads /
        reports / *.zip / *.log / 临时文件）、VERSION 与 CHANGELOG 一致、sample-tasks.json == HEAD blob，
        最后把归档解到 %TEMP% 里用仓内 `tests/verify-no-secrets.ps1` 扫一遍（可选 -SkipSecretScan）。
 
@@ -35,9 +36,7 @@
 .PARAMETER IncludeUntracked
   把未跟踪且未被忽略的文件一并打包。默认关闭：有未跟踪文件时直接失败并列出，
   避免把临时脚本 / 本地笔记误打进去。发布新文件时显式带上这个开关。
-
-.PARAMETER HeadSourcedPaths
-  这些路径只从 HEAD 取内容，忽略工作区改动。默认 `scripts/sample-tasks.json`（用户自有改动）。
+  这是唯一「从工作区取字节」的入口——受控文件永远取自 HEAD blob。
 
 .PARAMETER SkipSecretScan
   跳过「解包后跑 verify-no-secrets.ps1」这一步（只跳过扫描，其它校验照跑）。
@@ -46,14 +45,13 @@
   pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 
 .EXAMPLE
-  pwsh -NoProfile -File scripts/build-release.ps1 -Version 0.2.0 -OutputDirectory D:\drop
+  pwsh -NoProfile -File scripts/build-release.ps1 -Version 0.3.0 -OutputDirectory D:\drop
 #>
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = (Join-Path ([System.IO.Path]::GetTempPath()) 'patrol-scaffold-release'),
     [string]$Version = '',
     [switch]$IncludeUntracked,
-    [string[]]$HeadSourcedPaths = @('scripts/sample-tasks.json'),
     [switch]$SkipSecretScan,
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot)
 )
@@ -210,38 +208,29 @@ if ($missingModules.Count -gt 0) { Stop-Release 'adapter 模块未随包分发' 
 Add-Check 'manifest' $true ("files={0}（tracked={1} new={2}）" -f $manifest.Count, $tracked.Count, $untracked.Count)
 foreach ($u in $untracked) { Write-Host "  new file: $u" }
 
-# HEAD 取内容的路径必须是受控文件
-$headSourced = @()
-foreach ($h in @($HeadSourcedPaths)) {
-    $h = $h -replace '\\', '/'
-    if (-not $h) { continue }
-    if ($tracked -notcontains $h) { Stop-Release "HeadSourcedPaths 里的 '$h' 不是受控文件，无法从 HEAD 取内容" }
-    $headSourced += $h
-}
-
 # ---------------------------------------------------------------------------
-# 3) 暂存（字节复制，不重编码）
+# 3) 暂存（字节复制，不重编码）：受控文件取自 HEAD blob，未跟踪文件取自工作区
+#    受控文件不走工作区：那里可能是 autocrlf 抽出的 CRLF，也可能带着未提交改动。
 # ---------------------------------------------------------------------------
 $stageRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('patrol-release-stage-' + [guid]::NewGuid().ToString('N'))
 $pkgName = "patrol-scaffold-$Version"
 $pkgDir = Join-Path $stageRoot $pkgName
 New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
 
-$userChanged = @()
+$trackedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($t in $tracked) { [void]$trackedSet.Add($t) }
+$wtSourced = @()
 try {
     foreach ($rel in $manifest) {
         $dest = Join-Path $pkgDir ($rel -replace '/', '\')
         $destDir = Split-Path -Parent $dest
         if (-not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Force -Path $destDir | Out-Null }
-        if ($headSourced -contains $rel) {
+        if ($trackedSet.Contains($rel)) {
             [System.IO.File]::WriteAllBytes($dest, (Get-GitBlobBytes -Path $rel))
-            $wt = Join-Path $RepoRoot ($rel -replace '/', '\')
-            $wtHash = Get-FileSha256Hex -Path $wt
-            $headHash = Get-FileSha256Hex -Path $dest
-            if ($wtHash -ne $headHash) { $userChanged += $rel }
         }
         else {
             [System.IO.File]::Copy((Join-Path $RepoRoot ($rel -replace '/', '\')), $dest, $true)
+            $wtSourced += $rel
         }
     }
 
@@ -316,6 +305,22 @@ try {
         }
         Add-Check 'archive-hashes' ($hashMismatch.Count -eq 0) $(if ($hashMismatch.Count -eq 0) { "$($archive.Entries.Count) 个条目与暂存区逐字节一致" } else { $hashMismatch -join ', ' })
         if ($hashMismatch.Count -gt 0) { Stop-Release '归档条目哈希不一致' }
+
+        # 受控条目必须逐字节等于 HEAD blob：这是「发布物取自 HEAD」的机器判据。
+        # 曾经漏在这里：非 HeadSourcedPaths 的文件走工作区 File::Copy，在 core.autocrlf=true 的 Windows
+        # 上会把 8 个文件以 CRLF 打进归档（HEAD 是 LF），解包后 verify-install-drift 报 content 仅换行符不同。
+        $fromHeadMismatch = @()
+        foreach ($rel in $tracked) {
+            $e = $archive.GetEntry("$pkgName/$rel")
+            if (-not $e) { $fromHeadMismatch += "$rel(缺失)"; continue }
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $s = $e.Open()
+            try { $h = ([System.BitConverter]::ToString($sha.ComputeHash($s))).Replace('-', '').ToLowerInvariant() }
+            finally { $s.Dispose(); $sha.Dispose() }
+            if ($h -ne (Get-Sha256Hex -Bytes (Get-GitBlobBytes -Path $rel))) { $fromHeadMismatch += $rel }
+        }
+        Add-Check 'tracked-from-head' ($fromHeadMismatch.Count -eq 0) $(if ($fromHeadMismatch.Count -eq 0) { "$($tracked.Count) 个受控条目与 HEAD blob 逐字节一致（不受工作区 CRLF / 未提交改动影响）" } else { '与 HEAD 不一致：' + ($fromHeadMismatch -join ', ') })
+        if ($fromHeadMismatch.Count -gt 0) { Stop-Release '受控文件与 HEAD blob 不一致：工作区字节混进了发布物' }
 
         $forbiddenInZip = @($relNames | Where-Object {
                 $rel = $_
@@ -397,7 +402,7 @@ try {
     Write-Host ("release      : patrol-scaffold {0}" -f $Version)
     Write-Host ("base commit  : {0}" -f $headCommit.Substring(0, 7))
     Write-Host ("files        : {0} (+SHA256SUMS.txt = {1} entries)" -f $manifest.Count, ($manifest.Count + 1))
-    Write-Host ("head-sourced : {0}{1}" -f (($headSourced -join ', ')), $(if ($userChanged.Count -gt 0) { '  ← 工作区改动已排除：' + ($userChanged -join ', ') } else { '' }))
+    Write-Host ("sourced      : {0}/{1} 受控文件取自 HEAD blob{2}" -f $tracked.Count, $manifest.Count, $(if ($wtSourced.Count -gt 0) { '；工作区取用（-IncludeUntracked）：' + ($wtSourced -join ', ') } else { '' }))
     Write-Host ("archive      : {0}" -f $zipPath)
     Write-Host ("bytes        : {0}" -f $zipLen)
     Write-Host ("sha256       : {0}" -f $zipSha)

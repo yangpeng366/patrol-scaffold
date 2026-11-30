@@ -117,7 +117,11 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - 默认输出 `%TEMP%\patrol-scaffold-release\patrol-scaffold-<version>.zip`（外加同名 `.sha256` 旁文件）。
   **不要把输出目录指到仓库内**：发布物不入仓（`*.zip` 也已被 `.gitignore` 覆盖）。
 - `-IncludeUntracked` 是刻意的安全闸：有未跟踪且未被忽略的文件时脚本默认失败并列出清单，
-  防止把本地临时脚本 / 笔记打进去。发布确实带新文件时才加这个开关。
+  防止把本地临时脚本 / 笔记打进去。发布确实带新文件时才加这个开关。它也是**唯一**从工作区取字节的入口。
+- **受控文件一律取自 HEAD blob**（`git cat-file blob`），不读工作区。理由不只是「用户的未提交改动」：
+  `core.autocrlf=true` 的 Windows 上工作区是 CRLF，直接拷会让一行没改的文件在归档里与 HEAD 差换行符
+  （2026-11-30 实测：8 个文件、解包后 `verify-install-drift` 报 `content … 仅换行符不同`，`checked=68 ok=60 fail=8`）。
+  现在有 `tracked-from-head` 逐条守住，同一份归档解包后自检是 `checked=68 ok=68 fail=0`。
 - 发布物结构：
 
 ```
@@ -137,9 +141,10 @@ patrol-scaffold-0.3.0/
 | `adapter-modules` | 每个 `adapters/*.adapter.json` 声明的 `module` 都在这份清单里（否则装完即坏） |
 | `archive-manifest` | 归档条目集合 == 清单 + `SHA256SUMS.txt`，缺失与多出都为 0 |
 | `archive-hashes` | 每个条目与暂存区逐字节一致 |
+| `tracked-from-head` | **每个受控条目逐字节 == HEAD blob**（工作区 CRLF / 未提交改动一律不进发布物） |
 | `archive-paths` | 所有条目都在 `patrol-scaffold-<version>/` 下，无 `..` |
 | `archive-version` | 归档内 `VERSION` == 发布版本 |
-| `user-changes-out` | `scripts/sample-tasks.json` 的归档字节 == `HEAD` blob（用户未提交改动不进发布物） |
+| `user-changes-out` | `scripts/sample-tasks.json` 的归档字节 == `HEAD` blob（该文件是用户自有未提交改动的典型例子；受控文件全部走同一口径） |
 | `artifact-secrets` | 归档解到 `%TEMP%` 后跑仓内 `tests/verify-no-secrets.ps1`，必须 `fail=0 hits=0` |
 
 ### 2.2 「可复现」到什么程度
@@ -167,7 +172,7 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-23 | 0.2.0 | `d28890e` | 66（+`SHA256SUMS.txt` = 67 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.2.0.zip` | 337531 | `aa113a27` | 同机连跑两次 sha256 相同 | `PASS`（12/12 verify ok） |
 
-本轮 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
+0.2.0 那次 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `archive-clean` / `archive-version` /
 `user-changes-out` / `artifact-secrets`（`pass=8 fail=0 skip=2 hits=0`）。
 

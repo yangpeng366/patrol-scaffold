@@ -205,6 +205,18 @@
 
 ### Fixed
 
+- **`scripts/build-release.ps1` 的归档混进了工作区字节（CRLF），与「发布物取自 HEAD」的口径相矛盾。**
+  原实现只对 `-HeadSourcedPaths`（默认 `scripts/sample-tasks.json`）走 `git cat-file blob`，其余受控文件一律
+  `File::Copy` 从工作树拷。在 `core.autocrlf=true` 的 Windows 上，工作树是 CRLF、HEAD blob 是 LF，于是
+  2026-11-30 实测 8 个文件（`.gitignore` / `.github/workflows/verify.yml` / `README.md` / `SKILL.md` /
+  `docs/releasing.md` / `prompts/decide-next-action.md` / `scripts/patrol-loop.ps1` / `tests/verify-adapter-spec.ps1`）
+  在归档里是 CRLF：解包后 `verify-install-drift -InstalledPath <解包目录>` 报 `content … 仅换行符不同`，
+  `checked=68 ok=60 fail=8 RESULT: FAIL`——即「候选归档装上去就是漂移」。现在**全部受控文件取自 HEAD blob**，
+  只有未跟踪文件（`-IncludeUntracked`）从工作区取并在报告里点名；`-HeadSourcedPaths` 参数随之移除。
+  自证新增第十三道 `tracked-from-head`：逐条比对归档内受控条目与 HEAD blob，不等即点名（删掉了
+  `head-sourced`/`user-changes-out` 的「工作区改动已排除」口头承诺，改成机器判据）。实测：同一归档解包后
+  `checked=68 ok=68 fail=0 RESULT: PASS`。
+
 - **安装文档里的 `"$env:CODEX_HOME\skills\patrol-scaffold"` 在未设 `CODEX_HOME` 的机器上是一条假命令。**
   本机实测 `CODEX_HOME` 为空：该写法展开成 `\skills\patrol-scaffold`，自检随即 `RESULT: FAIL — 安装目录不存在
   或不是目录` / `exit 2`——看起来像环境坏了，其实是路径没解析。README、`docs/releasing.md` §1/§3/§3.1/§4
