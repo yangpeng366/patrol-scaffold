@@ -25,28 +25,56 @@
 
 ---
 
-## 1. 发布前门禁（十一条，全绿才算候选）
+## 1. 发布前门禁（二十一条，全绿才算候选）
 
-在仓库根执行，全部要求 **PowerShell 7（pwsh）**、离线、不读凭据：
+在仓库根执行，全部要求 **PowerShell 7（pwsh）**、离线、不读凭据。
+
+**这份清单与 CI 同源**：`tests/verify-ci-gate-parity.ps1` 逐条比对 `.github/workflows/verify.yml` 里真跑的闸门
+与本节命令块——CI 加了闸门而这里没列、或这里列了而 CI 没跑，都判红并点名。所以清单不会悄悄落后于 CI
+（2026-12-05 实测：CI 已跑 16 道，本节只列 11 条，漏 6 道；同轮补齐并把这条对拍做成闸门）。
+
+CI 跑的十九道（本机同样要跑）：
 
 ```powershell
+# 契约与 provider
 pwsh -NoProfile -File tests/verify-adapter-spec.ps1
 pwsh -NoProfile -File scripts/adapter-contract-test.ps1
-pwsh -NoProfile -File tests/verify-item-contract-parity.ps1
-pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1
 pwsh -NoProfile -File tests/verify-provider-isolation.ps1
 pwsh -NoProfile -File tests/verify-csv-file-adapter.ps1
 pwsh -NoProfile -File tests/verify-command-adapter.ps1
+pwsh -NoProfile -File tests/verify-bitable-live.ps1
+
+# 语义与口径漂移
+pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1
+pwsh -NoProfile -File tests/verify-writeback-plan.ps1
+pwsh -NoProfile -File tests/verify-doc-gate-claims.ps1
+pwsh -NoProfile -File tests/verify-interval-zero-claims.ps1
+pwsh -NoProfile -File tests/verify-scan-scope-selfproof.ps1
+pwsh -NoProfile -File tests/verify-gate-claim-counts.ps1
+pwsh -NoProfile -File tests/verify-decision-prompt.ps1
+
+# 跨仓同源（无兄弟仓 dsh-patrol 时是 SKIP，不算红）
+pwsh -NoProfile -File tests/verify-item-contract-parity.ps1
+pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1
+
+# 安装与密钥
+pwsh -NoProfile -File tests/verify-no-secrets.ps1
+pwsh -NoProfile -File tests/verify-install-drift.ps1
+pwsh -NoProfile -File tests/verify-install-sync.ps1
+
+# 清单与 CI 同源（本节自己）
+pwsh -NoProfile -File tests/verify-ci-gate-parity.ps1
 ```
 
-外加密钥卫生与运行态外置（CI 里跑前者，后者是本机回归）：
+本机回归两道（CI 不跑：`verify-state-externalization` 验运行态外置语义，`verify-secret-history` 要扫全历史，
+CI 的 `fetch-depth: 1` 拿不到）：
 
 ```powershell
-pwsh -NoProfile -File tests/verify-no-secrets.ps1
 pwsh -NoProfile -File tests/verify-state-externalization.ps1
+pwsh -NoProfile -File tests/verify-secret-history.ps1
 ```
 
-外加安装漂移自检（自证段进 CI；给了 `-InstalledPath` 就是对本机安装的实检，见 §3.1）。
+外加安装漂移自检的**实检段**（自证段已在上面；给了 `-InstalledPath` 就是对本机安装的实检，见 §3.1）。
 先把 skill 目录解析一次——**`CODEX_HOME` 未设时默认 `~/.codex`**（Windows = `C:\Users\<you>\.codex`）。
 直接写 `"$env:CODEX_HOME\skills\patrol-scaffold"` 的写法在未设 `CODEX_HOME` 的机器上会展开成
 `\skills\patrol-scaffold`，自检随即 `exit 2 — 安装目录不存在或不是目录`：那是路径没解析，不是装错了
@@ -60,29 +88,38 @@ pwsh -NoProfile -File tests/verify-install-drift.ps1                     # 只�
 pwsh -NoProfile -File tests/verify-install-drift.ps1 -InstalledPath $skillDir   # 实检本机安装
 ```
 
-外加 bitable 只读实跑闸门（默认走离线路径：CI 跑的就是它，缺凭据只 SKIP 不判红）：
+`verify-bitable-live.ps1` 默认走离线路径（CI 跑的就是它，缺凭据只 SKIP 不判红）；真读方向表由本机人工触发：
 
 ```powershell
 pwsh -NoProfile -File tests/verify-bitable-live.ps1           # 默认：分页/退出码离线自测 + live 段 SKIP，exit 0
 pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 78 行并逐行归一（本机人工触发）
 ```
 
-### 1.1 期望输出（0.3.0 实测，2026-11-30，pwsh 7.6.5 / windows；全表本轮重跑，非沿用 0.2.0 数字）
+### 1.1 期望输出（0.3.0 实测，2026-12-05，pwsh 7.6.5 / windows；全表本轮重跑，非沿用 0.2.0 数字）
 
 | 命令 | 判定行 | 判红标准 |
 |---|---|---|
 | `verify-adapter-spec.ps1` | `summary pass=5 fail=0 skip=0 warnings=0` + `summary selftest pass=8 fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
 | `adapter-contract-test.ps1` | `summary pass=3 skip=2 fail=0` | `fail>0` |
-| `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
-| `verify-item-parity-e2e.ps1` | `summary items=7 fields-per-item=20 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-provider-isolation.ps1` | `summary pass=12 fail=0` | `fail>0` |
 | `verify-csv-file-adapter.ps1` | `summary pass=43 fail=0` | `fail>0` |
 | `verify-command-adapter.ps1` | `summary pass=45 fail=0` | `fail>0` |
+| `verify-bitable-live.ps1` | `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，默认离线档只跑自测；skip 是那一段） | `fail>0`（缺凭据只 SKIP，不算红） |
+| `verify-disabled-scheduling.ps1` | `summary pass=13 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
+| `verify-writeback-plan.ps1` | `summary pass=51 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-doc-gate-claims.ps1` | `summary pass=20 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-interval-zero-claims.ps1` | `summary pass=38 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-scan-scope-selfproof.ps1` | `summary pass=19 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass13 / writeback-plan=pass51 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
+| `verify-decision-prompt.ps1` | `summary pass=27 fail=0` | `fail>0` |
+| `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
+| `verify-item-parity-e2e.ps1` | `summary items=7 fields-per-item=20 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
+| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 69，干净安装即 `checked=69 ok=69`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
+| `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-ci-gate-parity.ps1` | `summary pass=12 fail=0` + `RESULT: PASS` | `fail>0`（CI 与本清单不同源即红，并点名差哪一道） |
 | `verify-state-externalization.ps1` | `state externalization: PASS` | 任意断言 FAIL |
-| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 68，干净安装即 `checked=68 ok=68`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
-| `verify-bitable-live.ps1` | 默认路径 `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，本轮未复测；0.2.0 记录为 `pass=14 skip=0 fail=0`） | `fail>0`（缺凭据只 SKIP，不算红） |
-| `verify-gate-claim-counts.ps1` | 六道闸门各自 `summary pass=N fail=0`（有 `RESULT: PASS` 的闸门须为 PASS；`verify-command-adapter` 只打 summary）+ 末尾 `measured  : doc-gate=passN / interval-zero=passN / scan-scope=passN / disabled-scheduling=passN / writeback-plan=passN / command-adapter=passN` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
+| `verify-secret-history.ps1` | `summary commits=<N> addedLines=<N> hits=0 commitsAffected=0` | `hits>0` |
 
 `adapter-contract-test` 的 `pass=3 skip=2` 是本版**正常**结果，不是缺陷：`command` / `csv-file` /
 `local-json` 实跑，`bitable` / `tencent-docs` 因无凭据 SKIP。SKIP 的判据、覆盖缺口与否决条件见 §5。

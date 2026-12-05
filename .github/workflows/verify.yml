@@ -1,14 +1,17 @@
 name: verify
 
-# 门槛只做十件事：描述文件规格漂移、契约自测（每个 provider 过同一把尺子）、bitable 只读实跑闸门
-# （默认不带 -Live：只跑分页/退出码离线自测，真读打印 SKIP，缺凭据不判红）、停跑调度语义（intervalMin
-# 为 0 / 空 / 负数不进 due，防止已停项目被每 60 分钟唤醒）、csv-file 离线自测、
-# command 离线自测（mock 命令，无凭据无网络，CI 可真跑）、跨仓 item 契约同源校验（兄弟仓 dsh-patrol
-# 稀疏 checkout 后真跑，不再是 SKIP）、安装漂移自检的自证段、密钥卫生、发布归档自证（内容清单 /
-# 逐条哈希 / 禁入模式 / 用户改动排除 / 产物密钥扫描）。
+# 门槛 = 十九道离线闸门 + 一次发布归档自证（内容清单 / 逐条哈希 / 禁入模式 / 用户改动排除 / 产物密钥扫描）。
+# 按面分：
+#   契约与 provider —— 描述文件规格漂移、全 provider 契约自测、同进程同名函数不串味、csv-file / command 离线自测、
+#                     bitable 只读实跑闸门（默认不带 -Live：只跑分页/退出码离线自测，真读打印 SKIP，缺凭据不判红）；
+#   语义与口径 —— 停跑调度语义（intervalMin 为 0 / 空 / 负数不进 due，防止已停项目被每 60 分钟唤醒）、
+#                     回写层 preview-first + 幂等键、双门口径散文漂移、interval=0 口径散文漂移、扫描面收口自证、
+#                     断言数机器对拍（三道具文/扫描面 + 三道自报数字的离线闸门 vs 实测 summary）、提示词决策层自测；
+#   跨仓同源 —— item 契约静态同源 + 动态对拍（兄弟仓 dsh-patrol 稀疏 checkout 后真跑，不再是 SKIP）；
+#   安装与密钥 —— 安装漂移自检自证段、安装同步器行为自证、密钥卫生；
+#   清单同源 —— 本工作流真跑的闸门与 docs/releasing.md §1 发布清单逐条对拍（两边不同源即判红）。
 # 本仓之外的取数动作只有「稀疏 checkout 公开兄弟仓 yangpeng366/dsh-patrol 的 schemas/ 与 src/」一条，
-# 其余全部离线；另有一道元闸门把上面六道闸门的「断言数」（三道具文/扫描面 + 三道自报数字的离线闸门）与实测 summary 对拍。
-# 不装依赖、不跑网络用例、不需要任何 secret（公开仓用默认 GITHUB_TOKEN 即可）。
+# 其余全部离线；不装依赖、不跑网络用例、不需要任何 secret（公开仓用默认 GITHUB_TOKEN 即可）。
 
 on:
   push:
@@ -43,6 +46,12 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File scripts/adapter-contract-test.ps1
 
+      # 同进程同名函数隔离回归：四家 provider 在一个进程里依次装配，断言后装的不遮住先装的。
+      # 此前这道闸门只在 docs/releasing.md §1 的发布清单里，CI 并不跑——清单写了不等于真的执行过。
+      - name: Provider isolation gate (no function shadowing)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/verify-provider-isolation.ps1
+
       # 可选实跑闸门：默认无 -Live 且无凭据，只跑分页/非零退出的离线自测并打印 SKIP，exit 0。
       # CI 不装 lark-cli、不配飞书 secret，也绝不因为缺凭据判红；真读由本机人工 -Live 触发。
       - name: bitable live gate (default SKIP without credentials)
@@ -67,10 +76,16 @@ jobs:
       # 缺文件 FAIL / 运行态文件不误报不删除 / BOM 报出 / 以 HEAD 为基准（工作区脏不算漂移）/ 不可读 FAIL。
       # 这里不拿发布归档当「安装目录」实检：本门禁基准是 HEAD blob（逐字节），而 windows-latest 的
       # core.autocrlf 可能把工作区与归档写成 CRLF，两者天然不等；实检是运维动作，命令见
-      # docs/releasing.md §3.1（在 HEAD 字节的干净副本上实测 checked=53 ok=53 fail=0）。
+      # docs/releasing.md §3.1（在 HEAD 字节的干净副本上实测 checked=69 ok=69 fail=0）。
       - name: Install drift gate (self-test)
         shell: pwsh
         run: pwsh -NoProfile -File tests/verify-install-drift.ps1
+
+      # 安装同步器的行为闸门：sync-install.ps1 是会写文件、方向写错不可逆的工具（覆盖运行态、删本地扩展、
+      # 把 CRLF 灌进安装目录），所以它的「写什么 / 不写什么 / 写几次」必须被钉住，不能靠人读代码。
+      - name: Install sync gate (byte-level sync behavior)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/verify-install-sync.ps1
 
       # 跨仓同源校验（真闸门，两条）：
       # 1) 静态：两份 schemas/item.schema.json 逐键等价；
@@ -161,4 +176,11 @@ jobs:
       - name: Decision prompt self-test
         shell: pwsh
         run: pwsh -NoProfile -File tests/verify-decision-prompt.ps1
+
+      # 清单同源闸门：本工作流真跑的每一道闸门都必须在 docs/releasing.md §1 的发布清单里列出来，
+      # 且 §1 每条命令都要有 §1.1 期望输出行、标题自称的条数要等于实列条数；反之 §1 里的闸门 CI 也得真跑
+      # （只在本机跑的必须在闸门脚本的豁免表里写明理由，豁免过期也判红）。
+      - name: CI / release-checklist gate parity
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/verify-ci-gate-parity.ps1
 

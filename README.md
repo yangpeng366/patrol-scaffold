@@ -295,11 +295,13 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - `scripts/adapter-contract-test.ps1` — 适配器契约自测（遍历全部 provider；离线校验器）
 - `tests/verify-item-contract-parity.ps1` — 跨仓静态闸门：两份 `schemas/item.schema.json` 按约束面逐键比较（带坏样本自证）
 - `tests/verify-item-parity-e2e.ps1` + `tests/normalize-item-dsh.mjs` — 跨仓动态闸门：同一份 fixture 行同时喂本仓 `Convert-BitableRowToItem` 与兄弟仓 `bitable.ts`+`normalizeItem`（node 直跑 TS 原码），逐字段比到类型，不等即 exit 1
-- `tests/verify-bitable-live.ps1` — bitable 只读实跑闸门（可选，默认离线 SKIP）：默认跑分页边界 + `lark-cli` 非零退出自测（6 条断言），`-Live` 才真读方向表 78 行并逐行归一；只读，只需 `base:record:read`
+- `tests/verify-bitable-live.ps1` — bitable 只读实跑闸门（可选，默认离线 SKIP）：默认跑分页边界 + `lark-cli` 非零退出自测（34 条断言 + 1 SKIP），`-Live` 才真读方向表 78 行并逐行归一；只读，只需 `base:record:read`
 - `tests/verify-adapter-spec.ps1` — 描述文件规格漂移检查（必需键/类型、provider 唯一、module 存在、声明函数存在、`${占位}` 可解析；带坏样本自证）
 - `tests/verify-tencent-docs-adapter.ps1` — tencent-docs 端到端自测（本地 mock 服务，无需真凭据）
 - `tests/verify-csv-file-adapter.ps1` — csv-file 离线自测（%TEMP% 沙箱：列映射 / 引号逗号换行 / 缺列报错 / 写回字节保真 / 无 BOM）
 - `tests/verify-command-adapter.ps1` — command 离线自测（%TEMP% 沙箱：mock 命令 / 信封与 itemsPath / 退出码 7 / 超时 / banner / fieldMap 拼错 / 镜像幂等 / 与 local-json 的 item 形状一致）
+- `tests/verify-install-sync.ps1` — 安装同步器行为闸门（13 条断言）：`sync-install.ps1` 按 HEAD 字节同步安装目录，闸门钉住「写什么 / 不写什么 / 写几次」——干净副本不重写、`-DryRun` 不落盘、漂移副本只写缺的三份、同步后 drift 复核只剩 `extra`、运行时产物与本地扩展不删、连跑两次幂等、目录占位 `exit 1`
+- `tests/verify-ci-gate-parity.ps1` — 清单同源闸门（12 条断言）：`.github/workflows/verify.yml` 真跑的每道闸门都必须在 `docs/releasing.md` §1 发布清单里列出来（反之 §1 列的 CI 也要真跑，只在本机跑的须进豁免表并写明理由），§1 每条命令都要有 §1.1 期望输出行、标题自称条数 = 实列条数；四段自证：清单删一道必红、CI 多一道必红、标题数字改错必红、§1.1 删一行必红
 - `docs/adapting-a-provider.md` — **加一个数据源要动多少东西**：本次 command 适配的实测账（核心 0 行）、8 步最小清单、常见坑、何时只加 adapter / 何时动核心、**§8 支持边界与 SKIP 判据**
 - `docs/tencent-docs-adapter.md` — tencent-docs 的 11 节适配器规格与落地待办
 - `references/csv-file-adapter.md` — csv-file 的 11 节适配器规格 + 「这类源什么时候该用 / 不该用」

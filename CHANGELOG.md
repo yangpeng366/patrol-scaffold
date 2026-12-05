@@ -30,7 +30,16 @@
 
 ### Added
 
-- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
+- **`tests/verify-ci-gate-parity.ps1`：把「CI 真跑的闸门」与「`docs/releasing.md` §1 发布清单」钉成同源（12 条断言，离线、只读）。**
+  两处各写一遍就一定会漂：CI 加了一道闸门而发布清单没写，维护者就漏跑；清单写了而 CI 没跑，本地判绿、发到 GitHub 上却红。
+  2026-12-05 实测的正是这个洞——CI 已跑 16 道，`docs/releasing.md` §1 只列 11 条（漏 6 道：停跑语义、回写层、双门散文、
+  `interval=0` 散文、扫描面收口、断言数对拍），另有 `verify-provider-isolation` 清单里有而 CI 并不跑。现在：①CI 跑的道闸门必须列进 §1；
+  ②每道还要有 §1.1 期望输出行（否则维护者不知道跑完长什么样）；③§1 里的闸门 CI 必须真跑，只在本机跑的须进闸门脚本内的豁免表并写明理由，
+  豁免一旦过期（CI 开始跑它）也判红——豁免不能变成逃逸口；④§1 标题自称的条数必须等于命令块实列条数。自带四段自证：
+  清单删一道必红、CI 多一道必红、标题数字改错必红、§1.1 删一行必红。已挂进 `.github/workflows/verify.yml`（`CI / release-checklist gate parity`）。
+- **CI 补跑三道此前漏掉的闸门**：`verify-provider-isolation`（发布清单里列着、CI 并不跑，provider 同名函数遮蔽回归无人守）、
+  `verify-install-sync`（随仓发布的 `sync-install.ps1` 是会写文件、方向写错不可逆的工具，此前没有行为闸门在 CI 里钉住）、
+  以及本轮新增的清单同源闸门。- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
   `docs/releasing.md` §4 早就承认升级只能「逐文件用 HEAD 字节覆盖」，但那条路一直是手工的——实际代价
   是一次「补 18 个缺文件、覆盖 48 个漂移文件」的操作，且 `core.autocrlf=true` 下取出来的 CRLF 会一次性
   变成几十条 `content … 仅换行符不同`。本脚本把这一步变成一条幂等命令：基准同样是 HEAD blob（不是工作区），
@@ -205,7 +214,14 @@
 
 ### Fixed
 
-- **`scripts/build-release.ps1` 的归档混进了工作区字节（CRLF），与「发布物取自 HEAD」的口径相矛盾。**
+- **发布清单与 CI 不同源（2026-12-05 实测并修）**：`docs/releasing.md` §1「发布前门禁（十一条）」只列 11 条，
+  而 CI 实跑 16 道——漏掉的 6 道全是会判红的真闸门（停跑语义 / 回写层 / 双门散文 / `interval=0` 散文 / 扫描面收口 / 断言数对拍），
+  按清单发版就会漏跑。§1 已补成 21 条（19 道 CI + 2 道本机回归），每条补上 §1.1 期望输出行（均为本轮实测），并由 `tests/verify-ci-gate-parity.ps1` 钉住同源。
+- **文档里的陈旧数字**：`.github/workflows/verify.yml` 头注释仍写「门槛只做十件事」（实为 19 道闸门 + 1 次归档自证）、
+  安装漂移那步仍写 `checked=53 ok=53`（0.3.0 受控文件已是 69）；`README.md` 与 `SKILL.md` 说 bitable-live 闸门「6 条断言」，
+  实测已是 34 条断言 + 1 条 SKIP（分页边界与 `lark-cli` 非零退出那段扩了断言）。
+- **一处假归属**：`docs/releasing.md` §1.1 原写「0.2.0 记录为 `pass=14 skip=0 fail=0`」——`tests/verify-bitable-live.ps1` 在 v0.2.0 时
+  根本不存在（`45f269d` 才加进来），那个数字既不属于 0.2.0，也不是本轮实测值；已改为只写本轮实测。- **`scripts/build-release.ps1` 的归档混进了工作区字节（CRLF），与「发布物取自 HEAD」的口径相矛盾。**
   原实现只对 `-HeadSourcedPaths`（默认 `scripts/sample-tasks.json`）走 `git cat-file blob`，其余受控文件一律
   `File::Copy` 从工作树拷。在 `core.autocrlf=true` 的 Windows 上，工作树是 CRLF、HEAD blob 是 LF，于是
   2026-11-30 实测 8 个文件（`.gitignore` / `.github/workflows/verify.yml` / `README.md` / `SKILL.md` /
