@@ -95,7 +95,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1           # 默认：分页/
 pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 78 行并逐行归一（本机人工触发）
 ```
 
-### 1.1 期望输出（0.3.0 实测，2026-12-05，pwsh 7.6.5 / windows；全表本轮重跑，非沿用 0.2.0 数字）
+### 1.1 期望输出（0.3.0 实测，2026-12-07 复跑，pwsh 7.6.5 / windows；数值与 2026-12-05 一致，非沿用 0.2.0 数字）
 
 | 命令 | 判定行 | 判红标准 |
 |---|---|---|
@@ -158,7 +158,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - **受控文件一律取自 HEAD blob**（`git cat-file blob`），不读工作区。理由不只是「用户的未提交改动」：
   `core.autocrlf=true` 的 Windows 上工作区是 CRLF，直接拷会让一行没改的文件在归档里与 HEAD 差换行符
   （2026-11-30 实测：8 个文件、解包后 `verify-install-drift` 报 `content … 仅换行符不同`，`checked=68 ok=60 fail=8`）。
-  现在有 `tracked-from-head` 逐条守住，同一份归档解包后自检是 `checked=68 ok=68 fail=0`。
+  现在有 `tracked-from-head` 逐条守住，同一份归档解包后自检是 `checked=69 ok=69 fail=0`。
 - 发布物结构：
 
 ```
@@ -209,8 +209,9 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-23 | 0.2.0 | `d28890e` | 66（+`SHA256SUMS.txt` = 67 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.2.0.zip` | 337531 | `aa113a27` | 同机连跑两次 sha256 相同 | `PASS`（12/12 verify ok） |
 | 2026-11-30 | 0.3.0 | `1d2be7d` | 68（+`SHA256SUMS.txt` = 69 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip` | 353205 | `4df24632` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-07 | 0.3.0 | `61331a9` | 69（+`SHA256SUMS.txt` = 70 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip` | 361757 | `3d461b06` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
-0.3.0 这次 13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
+0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
 `user-changes-out` / `artifact-secrets`（`pass=8 fail=0 skip=2 hits=0`）。归档解包后交 `verify-install-drift`
 实检：`checked=68 ok=68 fail=0 missing=0 content=0 bom=0 extra=0`（0.2.0 归档在同一项上曾报 8 条 `content`
@@ -220,6 +221,18 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 sha256  4df24632c3abe792a179d719b496c9a18b94f82d6adc8d3b7f2dc69a744b1faf
 sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
 打包时 git status --short：<clean>；sourced 68/68 受控文件取自 HEAD blob
+```
+
+**0.3.0 第二次候选（2026-12-07，base commit `61331a9`）**：第一次候选之后本仓新增了
+`tests/verify-ci-gate-parity.ps1`（CI 与发布清单同源闸门）并改了 CI 工作流，受控文件从 68 变 69，
+所以按新 HEAD 重打一次——13 项 verify 仍全 `ok`，解包后交 `verify-install-drift` 实检
+`checked=69 ok=69 fail=0 missing=0 content=0 bom=0 extra=0`（同机连跑两次 sha256 相同）。
+新归档落在同一路径，已覆盖第一次候选的产物；第一次候选可由 base commit `1d2be7d` 复现。
+
+```
+sha256  3d461b0605c44ba4712e9bcda837d5929a954228c56d976ad9564e1775d4f814
+sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：<clean>；sourced 69/69 受控文件取自 HEAD blob
 ```
 
 0.2.0 那次 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
@@ -283,7 +296,7 @@ pwsh -NoProfile -File <repo>\scripts\sync-install.ps1 -InstalledPath $skillDir  
 pwsh -NoProfile -File <repo>\tests\verify-install-sync.ps1
 ```
 
-- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 68；
+- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 69；
   少装一个文件会变成 `missing` 并 `fail=1`）。`ok` 只数**受控文件**里没被点名的个数，清单外多出的
   `extra` 不计入——所以装了本地扩展时 `ok` 仍等于 `checked`，不会出现负数。`N` 随 HEAD 增长，**别把它当常量背**——对不上就先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`exit 1`**：有漂移，逐条 `[FAIL] <kind> <path>` 点名。`kind` 只有六种：`missing`（缺文件）、
