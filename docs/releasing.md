@@ -153,6 +153,8 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 
 - 默认输出 `%TEMP%\patrol-scaffold-release\patrol-scaffold-<version>.zip`（外加同名 `.sha256` 旁文件）。
   **不要把输出目录指到仓库内**：发布物不入仓（`*.zip` 也已被 `.gitignore` 覆盖）。
+  **`%TEMP%` 会被系统清理**：2026-12-13 实测，12-07 打的 0.3.0 归档已不在，只剩 §2.3 的 sha256 记录。
+  要留实物就把 zip 另存到持久目录（本仓惯例：`_releases\patrol-scaffold-<version>-<短 sha>\`）。
 - `-IncludeUntracked` 是刻意的安全闸：有未跟踪且未被忽略的文件时脚本默认失败并列出清单，
   防止把本地临时脚本 / 笔记打进去。发布确实带新文件时才加这个开关。它也是**唯一**从工作区取字节的入口。
 - **受控文件一律取自 HEAD blob**（`git cat-file blob`），不读工作区。理由不只是「用户的未提交改动」：
@@ -203,13 +205,15 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 ### 2.3 发布清单（归档实测记录）
 
 每跑一次 `build-release.ps1` 就往下加一行；只有 `RESULT: PASS` 的行才允许进 §6 打 tag。
-产物落在 `%TEMP%`、不入仓、会随系统清理，所以**别只留路径**：`sha256` + `SHA256SUMS.txt` 才是别人能复核的判据。
+产物落在 `%TEMP%`、不入仓、会随系统清理，所以**别只留路径**：`sha256` + `SHA256SUMS.txt` 才是别人能复核的判据；
+要留实物就把 zip 另存到持久目录（本仓惯例 `_releases\patrol-scaffold-<version>-<短 sha>\`，0.2.0 的归档也在那儿）。
 
 | 日期 | 版本 | base commit | 文件数 | 归档 | 字节 | sha256（前 8） | 复现 | RESULT |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-23 | 0.2.0 | `d28890e` | 66（+`SHA256SUMS.txt` = 67 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.2.0.zip` | 337531 | `aa113a27` | 同机连跑两次 sha256 相同 | `PASS`（12/12 verify ok） |
 | 2026-11-30 | 0.3.0 | `1d2be7d` | 68（+`SHA256SUMS.txt` = 69 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip` | 353205 | `4df24632` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-07 | 0.3.0 | `61331a9` | 69（+`SHA256SUMS.txt` = 70 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip` | 361757 | `3d461b06` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-13 | 0.3.0 | `f3b5b19` | 69（+`SHA256SUMS.txt` = 70 条目） | `_releases\patrol-scaffold-0.3.0-f3b5b19\`（已另存持久副本） | 362057 | `6e94b53f` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
@@ -232,6 +236,18 @@ sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
 ```
 sha256  3d461b0605c44ba4712e9bcda837d5929a954228c56d976ad9564e1775d4f814
 sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：<clean>；sourced 69/69 受控文件取自 HEAD blob
+```
+
+**0.3.0 第三次候选（2026-12-13，base commit `f3b5b19`）**：第二次候选的产物已随 `%TEMP%` 被系统清理，
+只剩上表里的 sha256 记录；本轮重打一次并**另存到持久目录** `_releases\patrol-scaffold-0.3.0-f3b5b19\`
+（Obsidian Vault 的 `当前项目\_releases\`，0.2.0 的归档也在那儿），13 项 verify 全 `ok`，
+解包后交 `verify-install-drift` 实检 `checked=69 ok=69 fail=0 missing=0 content=0 bom=0 extra=0`，
+同机连跑两次 sha256 相同。第二次候选可由 base commit `61331a9` 复现。
+
+```
+sha256  6e94b53f48a344de91f7c683dc379141da0b46ee4a127d8bc9e54d76fb4f18c2
+sidecar _releases\patrol-scaffold-0.3.0-f3b5b19\patrol-scaffold-0.3.0.zip.sha256
 打包时 git status --short：<clean>；sourced 69/69 受控文件取自 HEAD blob
 ```
 
@@ -433,8 +449,14 @@ git tag -a v0.3.0 -m "patrol-scaffold 0.3.0"
 git push origin v0.3.0
 ```
 
-前提：§1 门禁全绿 + §2 归档 `RESULT: PASS` + `git status --short` 只剩**已知**改动
-（本轮基线是用户自有的 `M scripts/sample-tasks.json`，不属于发布内容，归档里用的是 HEAD 版本）。
+前提：§1 门禁全绿 + §2 归档 `RESULT: PASS` + `git status --short` 只剩**已知**改动。
+（工作树基线：2026-11-17 起 `scripts/sample-tasks.json` 已入库、工作树干净，`git status --short` 为空；
+早先「用户自有 `M scripts/sample-tasks.json`」是 0.2.0 时期的基线表述，已过期。）
+
+**归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。
+所以发布要成对做：先定 tag 指向哪个 commit，再按那个 commit 重打一次归档，两边 sha256 才对得上。
+本轮实测（base `f3b5b19`）的归档已另存 `_releases\patrol-scaffold-0.3.0-f3b5b19\`，sha256 见 §2.3；
+若 tag 指向别的 commit，就按那个 commit 重打并补一行 §2.3，别拿别的 commit 的 sha256 去认。
 
 tag 名带 `v`、`VERSION` 不带 `v`，两者只差前缀，不要互相覆盖。
 
