@@ -274,6 +274,22 @@
   CRLF，整包拷进安装目录会让 66 个文件全报「仅换行符不同」，得用
   `git -c core.autocrlf=false -c core.eol=lf archive …` 取 LF 字节。
 
+### Known limits
+
+- `bitable` 与 `tencent-docs` 在无凭据环境仍是 **SKIP**（0.3.0 未改 provider 面）：只验到描述文件 / 模块 /
+  槽位函数存在与装配，没有实跑真实 `list-items()`。SKIP = 没实跑，不是没检查。判据与恢复条件见
+  `docs/adapting-a-provider.md` §8 与 `docs/releasing.md` §5。
+- **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。发布须「先定
+  tag 的 commit，再按那个 commit 重打归档」，两边 sha256 才对得上（`docs/releasing.md` §6）。
+- **受控文件从 66 变 69**（新增 `tests/verify-ci-gate-parity.ps1` 并改了 CI 工作流）：安装漂移自检的
+  `checked=<N>` 随 HEAD 增长，别当常量背——对不上先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
+- **`%TEMP%` 里的归档会被系统清理**（2026-12-13 实测）：只留路径没有用，`sha256` + `SHA256SUMS.txt`
+  才是别人能复核的判据；产物要留实物就另存到持久目录（`docs/releasing.md` §2.3）。
+- **CI 与 §1 发布清单已钉成同源**：改了 §1 命令块或 §1.1 期望输出行而不改 `.github/workflows/verify.yml`，
+  `verify-ci-gate-parity.ps1` 判红并点名差哪一道；反过来 CI 加了闸门而清单没列，同样判红。
+- **发布动作不归脚本**：`git tag v0.3.0` 与 GitHub Release 由维护者验收后手工执行，
+  脚本不 tag、不 push（见 `docs/releasing.md` §6）。
+
 ## [0.2.0] - 2026-11-11
 
 主题：**把「换数据源」从文档承诺变成有闸门的能力**。本版新增契约层、声明式注册、两个离线 provider
