@@ -130,6 +130,7 @@ pwsh -NoProfile -File tests/verify-tencent-docs-adapter.ps1     # 腾讯文档 m
 pwsh -NoProfile -File tests/verify-no-secrets.ps1               # 密钥卫生
 pwsh -NoProfile -File tests/verify-install-sync.ps1           # 安装同步器：按 HEAD 字节同步的写前写后行为
 pwsh -NoProfile -File tests/verify-ci-gate-parity.ps1        # 清单同源：CI 闸门 vs docs/releasing.md §1 发布清单
+pwsh -NoProfile -File tests/verify-release-readiness.ps1     # 发布前置：版本三处一致 / 受控文件数口径 / 归档记录自洽 / §6 tag 名
 pwsh -NoProfile -File tests/verify-item-contract-parity.ps1     # 跨仓静态同源
 pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1          # 跨仓动态对拍
 ```
@@ -216,6 +217,7 @@ pwsh -NoProfile -File tests/verify-tencent-docs-adapter.ps1     # 腾讯文档 m
 pwsh -NoProfile -File tests/verify-no-secrets.ps1               # 密钥卫生
 pwsh -NoProfile -File tests/verify-install-sync.ps1           # 安装同步器：按 HEAD 字节同步的写前写后行为
 pwsh -NoProfile -File tests/verify-ci-gate-parity.ps1        # 清单同源：CI 闸门 vs docs/releasing.md §1 发布清单 pass=12 fail=0
+pwsh -NoProfile -File tests/verify-release-readiness.ps1     # 发布前置：版本 / 受控文件数 / 归档记录 / §6 tag 名口径一致
 pwsh -NoProfile -File tests/verify-secret-history.ps1           # git 历史里的密钥 hits=0
 pwsh -NoProfile -File tests/verify-gate-claim-counts.ps1         # 六道闸门断言数对拍（文档 pass=N vs 实测）
 pwsh -NoProfile -File tests/verify-install-drift.ps1            # 安装漂移（含坏样本自证）

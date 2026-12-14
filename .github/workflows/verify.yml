@@ -1,6 +1,6 @@
 name: verify
 
-# 门槛 = 十九道离线闸门 + 一次发布归档自证（内容清单 / 逐条哈希 / 禁入模式 / 用户改动排除 / 产物密钥扫描）。
+# 门槛 = 二十道离线闸门 + 一次发布归档自证（内容清单 / 逐条哈希 / 禁入模式 / 用户改动排除 / 产物密钥扫描）。
 # 按面分：
 #   契约与 provider —— 描述文件规格漂移、全 provider 契约自测、同进程同名函数不串味、csv-file / command 离线自测、
 #                     bitable 只读实跑闸门（默认不带 -Live：只跑分页/退出码离线自测，真读打印 SKIP，缺凭据不判红）；
@@ -183,4 +183,12 @@ jobs:
       - name: CI / release-checklist gate parity
         shell: pwsh
         run: pwsh -NoProfile -File tests/verify-ci-gate-parity.ps1
+
+      # 发布前置核对：VERSION / CHANGELOG 版本节 / SKILL.md 的 Version 行三处一致；
+      # 索引里的受控文件数 == §1.1 与 §3.1 写的那个数；§2.3 最新候选行自洽（文件数 / base commit / sha256）；
+      # §6 打的 tag 名 == v + VERSION。新增受控文件后 §1.1 / §3.1 的受控文件数必须一并改，否则这道闸门判红。
+      # CI 的 fetch-depth: 1 拿不到历史，「base commit 那棵树的文件数」核不了 → 该条 SKIP，不判红。
+      - name: Release readiness gate (version / file count / archive record / tag name)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/verify-release-readiness.ps1
 

@@ -37,6 +37,15 @@
   ②每道还要有 §1.1 期望输出行（否则维护者不知道跑完长什么样）；③§1 里的闸门 CI 必须真跑，只在本机跑的须进闸门脚本内的豁免表并写明理由，
   豁免一旦过期（CI 开始跑它）也判红——豁免不能变成逃逸口；④§1 标题自称的条数必须等于命令块实列条数。自带四段自证：
   清单删一道必红、CI 多一道必红、标题数字改错必红、§1.1 删一行必红。已挂进 `.github/workflows/verify.yml`（`CI / release-checklist gate parity`）。
+- **`tests/verify-release-readiness.ps1`：把「发布前置」从人读钉成会红（18 条断言，离线、只读、零凭据零网络）。**
+  发布前置一直是人工核对：版本几处一致、受控文件数几处口径一致、§2.3 那行归档记录自不自洽、§6 打的 tag 名跟 VERSION 对不对得上——全靠人读，迟早会漂。
+  2026-12-13 实测就栽在这里：新增一道闸门后受控文件从 69 变 70，而 §1.1 与 §3.1 还写着 69；候选归档被 `%TEMP%` 清掉以后，
+  §2.3 里只剩一行 sha256，谁也没法当场复核。现在钉住四组：A) `VERSION` / `CHANGELOG` 的版本节 / `SKILL.md` 的 `Version:` 行三处一致；
+  B) 索引里的受控文件数 == §1.1 的 install-drift 行 == §3.1 的 PASS 判定行；C) §2.3 最新候选行的文件数 == 该 base commit 那棵树的文件数、
+  base commit 出现在同节说明块里、sha256 前 8 位与说明块里那行 64 位 sha256 的前 8 位一致；D) §6 打的 tag 名 == `v` + VERSION、push 的同名。
+  自带 7 段自证：副本原样必绿，SKILL.md 版本行改错 / VERSION 改成 CHANGELOG 没有的版本 / §1.1 与 §3.1 的受控文件数改错 /
+  说明块 sha256 改坏 / §6 tag 名改错——六种改法必须判红。浅克隆例外：CI 的 `fetch-depth: 1` 拿不到历史，C 组里「base commit 的文件数」
+  核不了 → 打 `[SKIP]` 点名，不判红（SKIP = 没实跑，不是没检查）。已挂进 `.github/workflows/verify.yml`（`Release readiness gate`）。
 - **CI 补跑三道此前漏掉的闸门**：`verify-provider-isolation`（发布清单里列着、CI 并不跑，provider 同名函数遮蔽回归无人守）、
   `verify-install-sync`（随仓发布的 `sync-install.ps1` 是会写文件、方向写错不可逆的工具，此前没有行为闸门在 CI 里钉住）、
   以及本轮新增的清单同源闸门。- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
@@ -281,7 +290,7 @@
   `docs/adapting-a-provider.md` §8 与 `docs/releasing.md` §5。
 - **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。发布须「先定
   tag 的 commit，再按那个 commit 重打归档」，两边 sha256 才对得上（`docs/releasing.md` §6）。
-- **受控文件从 66 变 69**（新增 `tests/verify-ci-gate-parity.ps1` 并改了 CI 工作流）：安装漂移自检的
+- **受控文件从 66 变 70**（新增 `tests/verify-ci-gate-parity.ps1` 与 `tests/verify-release-readiness.ps1` 并改了 CI 工作流）：安装漂移自检的
   `checked=<N>` 随 HEAD 增长，别当常量背——对不上先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`%TEMP%` 里的归档会被系统清理**（2026-12-13 实测）：只留路径没有用，`sha256` + `SHA256SUMS.txt`
   才是别人能复核的判据；产物要留实物就另存到持久目录（`docs/releasing.md` §2.3）。
