@@ -302,6 +302,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - `tests/verify-command-adapter.ps1` — command 离线自测（%TEMP% 沙箱：mock 命令 / 信封与 itemsPath / 退出码 7 / 超时 / banner / fieldMap 拼错 / 镜像幂等 / 与 local-json 的 item 形状一致）
 - `tests/verify-install-sync.ps1` — 安装同步器行为闸门（13 条断言）：`sync-install.ps1` 按 HEAD 字节同步安装目录，闸门钉住「写什么 / 不写什么 / 写几次」——干净副本不重写、`-DryRun` 不落盘、漂移副本只写缺的三份、同步后 drift 复核只剩 `extra`、运行时产物与本地扩展不删、连跑两次幂等、目录占位 `exit 1`
 - `tests/verify-ci-gate-parity.ps1` — 清单同源闸门（12 条断言）：`.github/workflows/verify.yml` 真跑的每道闸门都必须在 `docs/releasing.md` §1 发布清单里列出来（反之 §1 列的 CI 也要真跑，只在本机跑的须进豁免表并写明理由），§1 每条命令都要有 §1.1 期望输出行、标题自称条数 = 实列条数；四段自证：清单删一道必红、CI 多一道必红、标题数字改错必红、§1.1 删一行必红
+- `tests/verify-bitable-writeback.ps1` + `tests/fixtures/bitable/mock-lark-base-helpers.ps1` — bitable 真实写回路径的离线闸门（28 条断言）：仓内 mock 助手顶替仓外的 `lark-base-helpers.ps1`，把「本来会发给 lark-cli 的命令」记进临时文件，于是写回命令 / 目标表 / 列名 / 幂等重放 / 失败不记账 / 配置门关着不写 全都能在零凭据零网络下真跑并断言；不碰真表、不申请写权限
 - `tests/verify-release-readiness.ps1` — 发布前置闸门（18 条断言）：`VERSION` / `CHANGELOG` 版本节 / `SKILL.md` 的 `Version:` 行三处一致；索引里的受控文件数 == §1.1 的 install-drift 行 == §3.1 的 PASS 判定行；§2.3 最新候选行的文件数 / base commit / sha256 前 8 位自洽；§6 打的 tag 名 == `v` + VERSION。七段自证：副本原样必绿，版本行改错 / 版本改成 CHANGELOG 没有的节 / 两处受控文件数改错 / 说明块 sha256 改坏 / §6 tag 名改错——六种改法必须判红；CI 浅克隆下「base commit 那棵树的文件数」一条 SKIP 不判红
 - `docs/adapting-a-provider.md` — **加一个数据源要动多少东西**：本次 command 适配的实测账（核心 0 行）、8 步最小清单、常见坑、何时只加 adapter / 何时动核心、**§8 支持边界与 SKIP 判据**
 - `docs/tencent-docs-adapter.md` — tencent-docs 的 11 节适配器规格与落地待办

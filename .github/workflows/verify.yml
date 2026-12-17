@@ -1,6 +1,6 @@
 name: verify
 
-# 门槛 = 二十道离线闸门 + 一次发布归档自证（内容清单 / 逐条哈希 / 禁入模式 / 用户改动排除 / 产物密钥扫描）。
+# 门槛 = 二十一道离线闸门 + 一次发布归档自证（内容清单 / 逐条哈希 / 禁入模式 / 用户改动排除 / 产物密钥扫描）。
 # 按面分：
 #   契约与 provider —— 描述文件规格漂移、全 provider 契约自测、同进程同名函数不串味、csv-file / command 离线自测、
 #                     bitable 只读实跑闸门（默认不带 -Live：只跑分页/退出码离线自测，真读打印 SKIP，缺凭据不判红）；
@@ -191,4 +191,11 @@ jobs:
       - name: Release readiness gate (version / file count / archive record / tag name)
         shell: pwsh
         run: pwsh -NoProfile -File tests/verify-release-readiness.ps1
+
+      # bitable 真实写回路径的离线覆盖：仓内的 mock 助手顶替仓外 lark-base-helpers.ps1，
+      # 把「本来会发给 lark-cli 的命令」记进临时文件，于是写回命令 / 目标表 / 列名 / 幂等重放 /
+      # 失败不记账 / 配置门关着不写，全都能在零凭据零网络下真跑并断言。不碰真表、不调 lark-cli。
+      - name: Bitable write-back gate (offline mock of the real upsert path)
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/verify-bitable-writeback.ps1
 

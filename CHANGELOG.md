@@ -46,6 +46,15 @@
   自带 7 段自证：副本原样必绿，SKILL.md 版本行改错 / VERSION 改成 CHANGELOG 没有的版本 / §1.1 与 §3.1 的受控文件数改错 /
   说明块 sha256 改坏 / §6 tag 名改错——六种改法必须判红。浅克隆例外：CI 的 `fetch-depth: 1` 拿不到历史，C 组里「base commit 的文件数」
   核不了 → 打 `[SKIP]` 点名，不判红（SKIP = 没实跑，不是没检查）。已挂进 `.github/workflows/verify.yml`（`Release readiness gate`）。
+- **`tests/verify-bitable-writeback.ps1` + `tests/fixtures/bitable/mock-lark-base-helpers.ps1`：把 bitable 真实写回这条路径补成离线可验（28 条断言，零凭据零网络）。**
+  写回链路的**上半截**（preview-first、幂等键、可重放账本）早被 `tests/verify-writeback-plan.ps1` 盖住了，**下半截**——写回层走到
+  provider 能力槽 `Sync-BitableRoundResult`、把 item 映射成列名、再把命令交给 lark-cli——从来没有在本仓被跑过：它依赖仓外的
+  `lark-base-helpers.ps1` 与真凭据，只在真机上偶尔走一次，错了要等到真表上才看得见。现在仓内多一个 mock 助手顶替仓外依赖，
+  把「本来会发给 lark-cli 的命令」记进临时文件，于是下面这些都能真跑并断言：preview 档一条命令都不发、账本都不建；
+  apply 档真发且只发一次 `base +record-upsert`（base-token / table-id / record-id / --as 逐字对得上）；只写有值的列
+  （payload 里只出现有值的列名，其余列根本不碰）；同一份 digest 重放一条命令都不再发（replay）；换 stamp 但内容一字未改 → unchanged；
+  远端写失败 → 该行 FAIL、exit 1 且不进账本；配置门 `sync_back=false` 关着 → 不发命令、不进账本；一行没有任何可写字段 → empty；
+  `nextStep` 映射到「下一步」列逐字对得上。全程不碰真表、不调 lark-cli、不申请任何写权限。
 - **CI 补跑三道此前漏掉的闸门**：`verify-provider-isolation`（发布清单里列着、CI 并不跑，provider 同名函数遮蔽回归无人守）、
   `verify-install-sync`（随仓发布的 `sync-install.ps1` 是会写文件、方向写错不可逆的工具，此前没有行为闸门在 CI 里钉住）、
   以及本轮新增的清单同源闸门。- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
@@ -288,9 +297,12 @@
 - `bitable` 与 `tencent-docs` 在无凭据环境仍是 **SKIP**（0.3.0 未改 provider 面）：只验到描述文件 / 模块 /
   槽位函数存在与装配，没有实跑真实 `list-items()`。SKIP = 没实跑，不是没检查。判据与恢复条件见
   `docs/adapting-a-provider.md` §8 与 `docs/releasing.md` §5。
+- **写回路径现已离线可验，但对真表的真实写仍未实跑**：写回命令 / 目标表 / 列名 / 幂等 / 失败不记账由
+  `tests/verify-bitable-writeback.ps1` 盖住（仓内 mock 助手顶替仓外依赖）；**对真表落笔**仍需人工批准与专用演练表，
+  且只申请 `base:record:update`、不申请 delete。
 - **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。发布须「先定
   tag 的 commit，再按那个 commit 重打归档」，两边 sha256 才对得上（`docs/releasing.md` §6）。
-- **受控文件从 66 变 70**（新增 `tests/verify-ci-gate-parity.ps1` 与 `tests/verify-release-readiness.ps1` 并改了 CI 工作流）：安装漂移自检的
+- **受控文件从 66 变 72**（新增 `tests/verify-ci-gate-parity.ps1`、`tests/verify-release-readiness.ps1`、`tests/verify-bitable-writeback.ps1` 与其 mock 助手，并改了 CI 工作流）：安装漂移自检的
   `checked=<N>` 随 HEAD 增长，别当常量背——对不上先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`%TEMP%` 里的归档会被系统清理**（2026-12-13 实测）：只留路径没有用，`sha256` + `SHA256SUMS.txt`
   才是别人能复核的判据；产物要留实物就另存到持久目录（`docs/releasing.md` §2.3）。
