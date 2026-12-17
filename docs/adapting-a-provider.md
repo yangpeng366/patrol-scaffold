@@ -275,7 +275,7 @@ pwsh -NoProfile -File tests/verify-<name>-adapter.ps1          # fail=0
 | `csv-file` | **PASS**（3 行） | 同上 + 列映射 / 引号逗号换行 / 写回字节保真 | 无 | `verify-csv-file-adapter.ps1` 43 条断言 |
 | `local-json` | **PASS** | 装配 → 读 JSON → 归一 → schema | 无 | dry-run + `verify-provider-isolation.ps1` |
 | `tencent-docs` | **SKIP** | 描述文件 / 模块 / 3 个函数存在 / 装配 | 真实鉴权、真实分页边界、列标题与视图名 | `verify-tencent-docs-adapter.ps1`：本地 mock HTTP 覆盖 2 页读取、归档行过滤、字段映射、epoch→ISO、镜像写回（14 条） |
-| `bitable` | **SKIP** | 同上 | 对**真表**的真实写仍未实跑（写回路径已由 `tests/verify-bitable-writeback.ps1` 用仓内 mock 助手离线覆盖）；字段长期漂移监控 | `tests/verify-bitable-live.ps1`：默认跑分页/非零退出自测并 SKIP 真读；`-Live` 真读方向表 78 行、验字段名与逐行 `Convert-BitableRowToItem` 归一。`tests/verify-bitable-writeback.ps1`：写回命令 / 目标表 / 列名 / 幂等重放 / 失败不记账 / 配置门关着不写，全离线。`tests/verify-bitable-adapter.ps1` 是本地业务扩展，`.gitignore` 已排除，不随包分发 |
+| `bitable` | **SKIP** | 同上 | 对**真表**的真实写仍未实跑（写回路径已由 `tests/verify-bitable-writeback.ps1` 用仓内 mock 助手离线覆盖）；字段长期漂移监控 | `tests/verify-bitable-live.ps1`：默认跑分页/非零退出自测并 SKIP 真读；`-Live` 真读方向表 78 行、验字段名与逐行 `Convert-BitableRowToItem` 归一。`tests/verify-bitable-writeback.ps1`：写回命令 / 目标表 / 列名 / 幂等重放 / 失败不记账 / 配置门关着不写，全离线。`tests/verify-bitable-adapter.ps1` 是本地业务扩展，`.gitignore` 已排除，不随包分发；真表落笔的人工演练流程见 `docs/bitable-writeback-drill.md` |
 
 ### 8.2 SKIP 到底跳过了什么
 

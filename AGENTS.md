@@ -168,6 +168,13 @@ pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1          # 跨仓动态�
 
 停跑语义（`scripts/patrol-schedule.ps1`）：intervalMin 为 0 / 空 / 缺列 / 负数 = 停跑；intervalMin > 0 但 lastRun 未到 = 未到期，不是停跑。
 
+**症状**：写回计划里把停跑行也列成了 `apply`，照着批就会给停跑项目写回。
+**原因**：digest 含**全部**行（不只是本轮 due 的行）；而写回层分不清「停跑」与「源本来就没有间隔列」——两者归一后
+  `intervalMin` 都是 0（归一规则：缺列 / 非法 → 0），所以那层自己判不了。实测：`csv-file` 样本 dry-run `due=1/3 disabled=2`，
+  digest 里三行全在，写回计划把两个 `intervalMin=0` 的停跑行也列成 `apply`。
+**对策**：人工逐行剔除停跑行（见 `docs/bitable-writeback-drill.md` §4 第 2 步的警告）；要根治得让 item 契约显式带「停跑」标记，
+  那是跨仓同源的契约改动（`verify-item-contract-parity` / `verify-item-parity-e2e` 守着），不能顺手改。
+
 ### 7.3 门禁与环境
 
 **症状**：`scripts/build-release.ps1` 直接 FAIL 并列出未跟踪文件。

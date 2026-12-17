@@ -55,6 +55,14 @@
   （payload 里只出现有值的列名，其余列根本不碰）；同一份 digest 重放一条命令都不再发（replay）；换 stamp 但内容一字未改 → unchanged；
   远端写失败 → 该行 FAIL、exit 1 且不进账本；配置门 `sync_back=false` 关着 → 不发命令、不进账本；一行没有任何可写字段 → empty；
   `nextStep` 映射到「下一步」列逐字对得上。全程不碰真表、不调 lark-cli、不申请任何写权限。
+- **`docs/bitable-writeback-drill.md`：bitable 真表落笔的人工演练流程（真表落笔的唯一入口）。**
+  前两层都已离线钉住，第三层（远端落笔）却从未在真表上跑过——那就得有人知道「怎么一步步做」。本文给全：三道门
+  （描述文件声明 `optional.syncBack` / 配置 `sync_back` / 人工 `-Apply`）、专用演练表怎么建与**最小权限清单**（只申请
+  `base:record:update`，不申请 create/delete，不用 app secret / tenant token）、六步演练每步的命令与判据、回滚靠落笔前
+  存的原值快照（**账本不是回滚**，它只记写成功过什么）、幂等与重试口径，外加一张「已实测 / 未实测」表——第 4、5 步
+  （真表落笔与读回）**至今未实测**，首次演练后回填。文中同时记下一个实测挖出的坑：**digest 含全部行，停跑行
+  （`intervalMin=0`）也会被写回层列成 `apply`**，而写回层分不清「停跑」与「源本来就没有间隔列」（归一后都是 0），故人工必须
+  逐行剔除停跑行；要根治得让 item 契约显式带「停跑」标记（跨仓同源契约改动，不能顺手改）。
 - **CI 补跑三道此前漏掉的闸门**：`verify-provider-isolation`（发布清单里列着、CI 并不跑，provider 同名函数遮蔽回归无人守）、
   `verify-install-sync`（随仓发布的 `sync-install.ps1` 是会写文件、方向写错不可逆的工具，此前没有行为闸门在 CI 里钉住）、
   以及本轮新增的清单同源闸门。- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
