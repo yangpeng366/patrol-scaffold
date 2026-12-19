@@ -7,7 +7,18 @@
 
 ## [Unreleased]
 
-（暂无）
+### Added
+
+- item 归一层新增 `scheduleState`（日程三态 `set` / `stopped` / `unset`），与兄弟仓 dsh-patrol 的
+  `src/core/schedule.ts` 同源：正数 = `set`，显式 `0` = `stopped`（有人写了「这行停跑」），
+  缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）。读法只有一份，在
+  `scripts/patrol-schedule.ps1::Get-PatrolScheduleReading`；bitable 路径按单元格原值判，其余 provider
+  按原始 `intervalMin` 自判，跨仓动态对拍由每行一条 DIFF 转绿（`summary items=10 fields-per-item=21 diffs=0`）。
+  三态只贴标签，不改调度口径（`stopped` 与 `unset` 同样不进 due）。
+
+### Changed
+
+- `tests/verify-disabled-scheduling.ps1` 增 19 条日程三态断言与第 4 个变异自证（13 → 32 条断言）。
 
 ## [0.3.0] - 2026-11-30
 

@@ -53,6 +53,8 @@ if (-not $DshRepo) { $DshRepo = Join-Path (Split-Path -Parent $repoRoot) 'dsh-pa
 #   - 正常行 / 缺 巡检间隔(分钟) / 间隔为 0 / 优先级 P3
 #   - 假数据模式 true / false 各一（外加一个字符串 "true"，证明两边都只认真布尔）
 #   - 空白与大小写、空串 threadId、非整数间隔各一条，专打平时最容易"看起来一样"的地方
+#   - 日程三态的三个「不是 set」的落点各一条：负数 / 文本 / 空串 —— 两边都必须判 unset，
+#     不能一边说「没人填」一边说「有人停跑」
 # 列名一律用 Bitable 真表的列名（与 dsh 的 COLUMNS 同一张表）。
 # ---------------------------------------------------------------------------
 $Fixtures = @(
@@ -98,6 +100,39 @@ $Fixtures = @(
             '项目名'          = '零间隔'
             '优先级'          = 'P0'
             '巡检间隔(分钟)'  = 0
+            '假数据模式'      = $false
+        }
+    },
+    [ordered]@{
+        name = 'rec-negative-interval'
+        note = '巡检间隔 = -15：负数不是「显式 0」，两边都应是 unset（不是 stopped）'
+        row  = [ordered]@{
+            record_id        = 'rec-negative-interval'
+            '项目名'          = '负数间隔'
+            '优先级'          = 'P1'
+            '巡检间隔(分钟)'  = -15
+            '假数据模式'      = $false
+        }
+    },
+    [ordered]@{
+        name = 'rec-text-interval'
+        note = '巡检间隔 = 文本 "soon"：写不出数字就是没填，两边都应是 unset'
+        row  = [ordered]@{
+            record_id        = 'rec-text-interval'
+            '项目名'          = '文本间隔'
+            '优先级'          = 'P1'
+            '巡检间隔(分钟)'  = 'soon'
+            '假数据模式'      = $false
+        }
+    },
+    [ordered]@{
+        name = 'rec-empty-interval'
+        note = '巡检间隔 = 空串：空单元格是「没人写」，两边都应是 unset'
+        row  = [ordered]@{
+            record_id        = 'rec-empty-interval'
+            '项目名'          = '空串间隔'
+            '优先级'          = 'P1'
+            '巡检间隔(分钟)'  = ''
             '假数据模式'      = $false
         }
     },

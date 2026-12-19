@@ -97,3 +97,78 @@ function Get-PatrolDueSelection {
         Disabled = @($disabled.ToArray())
     }
 }
+
+<#
+    日程三态（scheduleState）的原始读取口：把「间隔格」这一格的原始值读成一个可用的数值。
+
+    返回 $null = 「这格没给出可用数字」（缺列 / null / 空串 / 非数字 / 布尔）；
+    返回数值   = 原值（小数保留，取整交给调用方 floor；负数原样保留，由调用方判停跑）。
+
+    口径与兄弟仓 dsh-patrol 的 src/source/provider.ts::readSchedule 同源（等价于 JS 的 Number()），
+    只有一处**刻意不同**：布尔值。dsh 的 Number(true) = 1，会把 true 当成「1 分钟间隔」；
+    本仓的调度层把布尔按「没给」处理（ConvertTo-PatrolInterval 对 bool 返回 $null -> 停跑），
+    这里也返回 $null（标签 unset），免得出现「标签说在跑、调度层却停跑」的自相矛盾。
+    真实表里「巡检间隔(分钟)」是数字列，碰不到这个分歧。
+
+    字符串用不变文化解析：本机默认代码页下 '45,7' 会被当成 45.7，而 dsh 的 Number('45,7') = NaN。
+#>
+function Get-PatrolIntervalNumber {
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [bool]) { return $null }
+    if ($Value -is [string]) {
+        $text = $Value.Trim()
+        if ($text -eq '') { return $null }
+        $num = 0.0
+        if (-not [double]::TryParse($text, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$num)) { return $null }
+        return $num
+    }
+    try { $num = [double]$Value } catch { return $null }
+    if ([double]::IsNaN($num) -or [double]::IsInfinity($num)) { return $null }
+    return $num
+}
+
+<#
+    日程三态：set / stopped / unset —— 与兄弟仓 dsh-patrol 同一套取值、同一套判定顺序。
+
+    词表事实源：兄弟仓 dsh-patrol 的 src/core/schedule.ts（ScheduleState = set | stopped | unset，
+    理由串 schedule-stopped / schedule-unset）。本仓**不把词表抄进 schemas/item.schema.json**
+    （那会变成第二份词表，违背 AGENTS.md §5 第 3 条），只在这里消费同一套取值；
+    两仓是否真同源，由 tests/verify-item-parity-e2e.ps1 逐字段对拍钉住。
+
+    判定顺序（逐条对齐 dsh 的 readSchedule；stated 一支对齐 scheduleStateOf）：
+      1) 数字优先：间隔是正数 -> set。stated 只是「两种不跑」的标签，盖不住数字
+         （dsh 的原话：{ ...row, intervalMin: 0 } 是停跑行，不是「在跑但标签过期」的行）
+      2) 显式 0 -> stopped（有人写了 0 = 这行停跑）；若来源已说明这一格是 unset（没给），
+         以来源的说明为准——那是「没人写」，不是「有人停跑」
+      3) 其余（缺列 / 空 / 非数 / 负数）-> unset（没人写，不是「有人停跑」）
+
+    Stated 只在「显式 0」这一支起作用：用来分开 stopped（有人写了 0）与 unset（来源说没给）。
+    未知取值当作「没说明」（fail-closed），退回按数字自己判——不猜。
+
+    三态只给行贴标签，不改调度口径：stopped（有人写了 0）与 unset（没人写这一格）
+    在 due 判定里同样不进 disabled（Get-PatrolDueSelection 一视同仁），区别只在日志里分得出
+    「被停掉」与「被忘了」——dsh 也一样（itemIsDue 两者皆 false，只是理由不同）。
+
+    返回 [pscustomobject]@{ State = <set|stopped|unset>; Minutes = <int 分钟数> }。
+#>
+function Get-PatrolScheduleReading {
+    param($IntervalRaw, [string]$Stated = '')
+    $num = Get-PatrolIntervalNumber -Value $IntervalRaw
+    $minutes = 0
+    $state = 'unset'
+    if ($null -ne $num -and $num -gt 0) {
+        # 规则 1：数字优先——正数就是 set；stated 盖不住数字
+        $minutes = [int][math]::Floor($num)
+        $state = 'set'
+    }
+    elseif ($null -ne $num -and $num -eq 0) {
+        # 规则 2：显式 0 = 有人写了「这行停跑」；来源说这一格没给（unset）时以来源为准
+        $state = if ($Stated -eq 'unset') { 'unset' } else { 'stopped' }
+    }
+    else {
+        # 规则 3：缺列 / 空 / 非数 / 负数 = 没人写这一格
+        $state = 'unset'
+    }
+    return [pscustomobject]@{ State = $state; Minutes = $minutes }
+}

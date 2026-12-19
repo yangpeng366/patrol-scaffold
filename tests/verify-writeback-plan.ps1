@@ -353,12 +353,13 @@ exit 0
 
     # ---- 9) 双门组合：能力声明门（descriptor.optional.syncBack）× 配置门（config.sync_back）----
     # 端到端真跑：临时 provider 的两道门四个象限各跑一次 -Apply，只有 A∧B 允许写。
-    # 临时 provider 落在 %TEMP% 的临时仓根（只拷被测的三个脚本，逐字节相同），
+    # 临时 provider 落在 %TEMP% 的临时仓根（只拷被测的四个脚本，逐字节相同；
+    # patrol-provider.ps1 会 dot-source patrol-schedule.ps1，缺它整套装配就起不来），
     # 因为 Import-PatrolProvider 按「脚本所在仓根」找 adapters/ —— 这样不必往本仓 adapters/ 写临时文件。
     $gateRoot = Join-Path $root 'gate-root'
     New-Item -ItemType Directory -Force -Path (Join-Path $gateRoot 'scripts'), (Join-Path $gateRoot 'adapters') | Out-Null
     $gateCopiesSame = $true
-    foreach ($scriptName in @('patrol-writeback.ps1', 'patrol-provider.ps1', 'patrol-state.ps1')) {
+    foreach ($scriptName in @('patrol-writeback.ps1', 'patrol-provider.ps1', 'patrol-state.ps1', 'patrol-schedule.ps1')) {
         $srcPath = Join-Path $RepoRoot (Join-Path 'scripts' $scriptName)
         $dstPath = Join-Path $gateRoot (Join-Path 'scripts' $scriptName)
         Copy-Item -LiteralPath $srcPath -Destination $dstPath

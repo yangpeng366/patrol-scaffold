@@ -26,7 +26,7 @@
 | `adapters/*.adapter.json` | 声明式 provider 描述（11 键 + `optional`），provider 名 = 文件名 |
 | `scripts/patrol-provider.ps1` | 装配层：读描述、dot-source 模块、归一（`ConvertTo-PatrolItem`）、调三槽位 |
 | `scripts/patrol-loop.ps1` | 调度器：due-list、worker 池、回写、digest；换 provider 只靠 `PATROL_ADAPTER` |
-| `scripts/patrol-schedule.ps1` | 到期判定（`Get-PatrolDueSelection`）：`intervalMin` 0/空/缺列/负数 = 停跑 |
+| `scripts/patrol-schedule.ps1` | 到期判定（`Get-PatrolDueSelection`）：`intervalMin` 0/空/缺列/负数 = 停跑；日程三态读法（`Get-PatrolScheduleReading`：`set` / `stopped` / `unset`），词表事实源在兄弟仓 dsh-patrol 的 `src/core/schedule.ts` |
 | `scripts/patrol-state.ps1` | 运行态外置（`state/patrol-state.json`），源保持只读 |
 | `scripts/patrol-writeback.ps1` | 回写层：digest → 计划（preview 默认零写入）+ 幂等键 + 账本 `state/writeback-ledger.json`；`-Apply` 才真写 |
 | `scripts/adapter-contract-test.ps1` | 契约自测：装配 → list-items → 每行过 schema → resolve-name |
@@ -49,9 +49,9 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1
 pwsh -NoProfile -File tests/verify-adapter-spec.ps1
 #   → summary pass=5 fail=0 skip=0 warnings=0 + summary selftest pass=8 fail=0 + RESULT: PASS
 
-# 停跑语义门禁：intervalMin 0/空/缺列/负数 = 停跑（13 条断言 + 3 个变异自证）
+# 停跑语义门禁：intervalMin 0/空/缺列/负数 = 停跑 + 日程三态（32 条断言 + 4 个变异自证）
 pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1
-#   → summary pass=13 fail=0 + summary selftest fail=0 + RESULT: PASS
+#   → summary pass=32 fail=0 + summary selftest fail=0 + RESULT: PASS
 
 # 口径散文闸门：`interval=0 = 停跑` 的文档守卫（38 条断言：实现事实 + 散文扫描 + 旧口径原文必红/改正必绿）
 #   扫描面默认 = 受控文件集（磁盘全量减去 gitignored 本地扩展），与 CI 同源；
@@ -107,7 +107,9 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 **adapter 描述文件 = 11 必需键 + `optional`**（`tests/verify-adapter-spec.ps1` 的 `$RequiredKeys`）：
 `provider`（非空、唯一、等于文件名）、`title`、`module`（相对仓库根、存在、非绝对路径、无 `..`）、`kind`（`file|cli|api`）、`needsCredentials`（bool）、`needsNetwork`（bool）、`description`、`config`（标量）、`listItems` / `writeBack` / `resolveName`（各为 `{ function, args }`），加 `optional`（缺键只 WARN，未知顶层键按 FAIL 处理）。`args` 的键名必须逐字等于该槽位函数在模块 `param(...)` 里声明的具名参数（大小写敏感）；`-Items` / `-Item` 由装配层注入，不许写进 `args`。
 
-**item 契约字段名**：`id`、`title`、`repoPath`、`description`、`nextStep`、`priority`（P0/P1/P2）、`intervalMin`（int，0 = 停跑）、`threadId`、`fake`、`lastRun`（ISO 串）、`currentStage`、`achievement`、`actionType`；`additionalProperties: true`，额外字段原样保留。
+**item 契约字段名**：`id`、`title`、`repoPath`、`description`、`nextStep`、`priority`（P0/P1/P2）、`intervalMin`（int，0 = 停跑）、`threadId`、`fake`、`lastRun`（ISO 串）、`currentStage`、`achievement`、`actionType`、`scheduleState`（日程三态：`set` / `stopped` / `unset`）；`additionalProperties: true`，额外字段原样保留。
+
+`scheduleState` 的取值事实源在兄弟仓 dsh-patrol 的 `src/core/schedule.ts`（`set` / `stopped` / `unset`），本仓只在 `scripts/patrol-schedule.ps1::Get-PatrolScheduleReading` 消费同一套取值，**不写进 `schemas/item.schema.json`**——一是那会变成第二份词表，二是两份 schema 的键集合由 `tests/verify-item-contract-parity.ps1` 逐键对拍，兄弟仓没加这个键时本仓加了即判红（schema 的 `additionalProperties: true` 已经放行该字段）。三态只贴标签、不改调度口径：正数 = `set`，显式 `0` = `stopped`（有人写了「这行停跑」），缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）；`stopped` 与 `unset` 在 due 判定里同样不派发。
 
 **写回双门口径（别写成 `-SyncBack`）**：能力槽函数不靠自身参数开关。门 A = 描述文件是否声明 `optional.syncBack`（`scripts/patrol-provider.ps1::Sync-PatrolProviderRoundResult` 判，缺槽返回 `$false`、函数根本不被调用）；门 B = provider 外部配置（`bitable` 是 `sync_back=true`，`tencent-docs` 是 `config.syncBack` 且 `Save-PatrolItems -SyncBack`）。人工显式触发统一在上游 `scripts/patrol-writeback.ps1 -Apply`（默认只打印计划）。所以 `Sync-BitableRoundResult(BitableConfigPath, Item, Identity)` 里**没有**、也不该声称有 `-SyncBack`；四象限负例已钉在 `tests/verify-writeback-plan.ps1` §9。
 
@@ -116,7 +118,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 ```powershell
 pwsh -NoProfile -File scripts/adapter-contract-test.ps1          # 契约自测
 pwsh -NoProfile -File tests/verify-adapter-spec.ps1             # 描述文件漂移
-pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1      # 停跑语义：13 条断言 + 3 个变异自证
+pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1      # 停跑语义 + 日程三态：32 条断言 + 4 个变异自证
 pwsh -NoProfile -File tests/verify-decision-prompt.ps1          # 提示词决策层
 pwsh -NoProfile -File tests/verify-bitable-golden-sanitizer.ps1 # 黄金样本脱敏
 pwsh -NoProfile -File tests/verify-bitable-live.ps1           # bitable 只读实跑闸门（默认离线，live 段 SKIP）
@@ -211,7 +213,7 @@ pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1          # 跨仓动态�
 ```powershell
 pwsh -NoProfile -File scripts/adapter-contract-test.ps1          # 契约自测 pass=3 skip=2 fail=0
 pwsh -NoProfile -File tests/verify-adapter-spec.ps1             # 描述文件漂移
-pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1      # 停跑语义
+pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1      # 停跑语义 + 日程三态 pass=32 fail=0
 pwsh -NoProfile -File tests/verify-interval-zero-claims.ps1     # 口径散文（0 = 停跑）pass=38 fail=0
 pwsh -NoProfile -File tests/verify-decision-prompt.ps1          # 提示词决策层 pass=27 fail=0
 pwsh -NoProfile -File tests/verify-bitable-golden-sanitizer.ps1 # 黄金样本脱敏
@@ -233,3 +235,26 @@ pwsh -NoProfile -File tests/verify-install-sync.ps1              # 安装同步�
 ```
 
 跨仓那两道要兄弟仓 `dsh-patrol` 检出后才真跑，否则是 SKIP（不等于检查过了）：`tests/verify-item-contract-parity.ps1`、`tests/verify-item-parity-e2e.ps1`（后者还要 Node ≥ 22.6）。中文断言的两条先 `chcp 65001`（见 §4）。
+
+### 7.6 日程三态与跨仓同源（scheduleState）
+
+**症状**：跨仓动态对拍 `tests/verify-item-parity-e2e.ps1` 判红——逐字段比下来，每行都只差一个字段：
+`scheduleState` 左缺右有（`'set'` / `'unset'` / `'stopped'`），其余字段全对。
+**原因**：兄弟仓 dsh-patrol 的归一层（`src/source/provider.ts::normalizeItem`）新吐一个 `scheduleState`，
+本仓归一层不产该字段。静态同源那道（`verify-item-contract-parity.ps1`）仍绿——它比的是两份 schema 的约束面，
+而 schema 里还没有这个键。
+**对策**：在**归一层**产出，不改 schema、也不把该字段显式排除来「修绿」对拍（那是把漂移藏起来）——
+- 读法只有一份，住在调度层 `scripts/patrol-schedule.ps1::Get-PatrolScheduleReading`（词表事实源是兄弟仓
+  `src/core/schedule.ts`，本仓不抄第二份词表）；
+- bitable 路径按**单元格原值**判（`Convert-BitableRowToItem`），local-json 等路径按**原始 `intervalMin`**
+  自判（`ConvertTo-PatrolItem`）——同一个词汇函数，两条路径同一口径；
+- 判定顺序逐条对齐 dsh：正数 = `set`，显式 `0` = `stopped`，缺列 / 空 / 非数 / 负数 = `unset`；
+- 落地后对拍从「每行一条 DIFF」转成 `summary items=10 fields-per-item=21 diffs=0`，并补三条边界夹具
+  （负数 / 文本 / 空串 → `unset`）把两仓口径钉死。
+
+**坑**：`schemas/item.schema.json` 不能加这个键——两份 schema 的键集合由 `tests/verify-item-contract-parity.ps1`
+逐键对拍，兄弟仓没加时本仓加了即判红（schema 的 `additionalProperties: true` 已经放行该字段）。
+
+**分歧（刻意）**：布尔值。dsh 的 `Number(true) = 1` 会把 `true` 当成 1 分钟间隔；本仓调度层把布尔按「没给」
+处理（停跑），所以标签也判 `unset`——免得出现「标签说在跑、调度层却停跑」的自相矛盾。真实表里
+「巡检间隔(分钟)」是数字列，碰不到这个分歧。

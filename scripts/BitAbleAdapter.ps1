@@ -23,6 +23,11 @@
 
 $script:NoBom = [System.Text.UTF8Encoding]::new($false)
 
+# 日程三态（set / stopped / unset）的读法住在调度层，词表事实源在兄弟仓 dsh-patrol 的
+# src/core/schedule.ts。这里 dot-source 同一份实现，不抄第二份判定——
+# 见 scripts/patrol-schedule.ps1::Get-PatrolScheduleReading。
+. (Join-Path $PSScriptRoot 'patrol-schedule.ps1')
+
 function Resolve-PatrolBitableHelperPath {
     # 外部依赖 lark-base-helpers.ps1 不随本仓分发（开源仓不该绑死本机路径）。
     # 查找顺序：环境变量 PATROL_BITABLE_HELPERS_PATH -> 约定的兄弟仓相对路径。
@@ -101,19 +106,18 @@ function Convert-BitableRowToItem {
     $priorityRaw = ([string](& $str (Get-BitableRowValue -Row $Row -Name $PriorityField))).Trim().ToUpperInvariant()
     $priority = if ($priorityRaw -eq 'P0' -or $priorityRaw -eq 'P1') { $priorityRaw } else { 'P2' }
 
-    # intervalMin：缺列 / 非数字 / <=0 一律 0；小数向下取整（45.7 -> 45，与 JS Math.floor 同口径）。
-    # 不用 [int] 强转：那是四舍五入（45.7 -> 46），会和 dsh 的 floor 差 1 分钟。
-    $intervalMin = 0
+    # intervalMin 与 scheduleState 出自同一份读数（与 dsh-patrol 的 readSchedule 同源）：
+    #   正数 -> set（分钟数向下取整，45.7 -> 45，与 JS Math.floor 同口径）
+    #   显式 0 -> stopped（有人写了 0 = 这行停跑）
+    #   缺列 / 空 / 非数字 / 负数 -> unset（没人写这一格）
+    # 不用 [int] 强转取整：那是四舍五入（45.7 -> 46），会和 dsh 的 floor 差 1 分钟；
+    # 取整由调度层的读数负责（.Minutes 已是 floor 后的整数）。
     $intervalRaw = Get-BitableRowValue -Row $Row -Name $IntervalField
-    if ($null -ne $intervalRaw) {
-        try {
-            $numeric = [double]$intervalRaw
-            if (-not [double]::IsNaN($numeric) -and -not [double]::IsInfinity($numeric) -and $numeric -gt 0) {
-                $intervalMin = [int][math]::Floor($numeric)
-            }
-        }
-        catch { $intervalMin = 0 }
-    }
+    $schedule = Get-PatrolScheduleReading -IntervalRaw $intervalRaw
+    # 缺列 / 空 / 非数 / 负数一律归 0（停跑），绝不回退 60。
+    $intervalMin = 0
+    if ($schedule.Minutes -gt 0) { $intervalMin = $schedule.Minutes }
+    $scheduleState = $schedule.State
 
     # fake：只认真正的布尔 true（Bitable 复选框）；'true'/'1'/'yes'/'on' 这类字符串不算开。
     $fakeRaw = Get-BitableRowValue -Row $Row -Name $FakeField
@@ -147,6 +151,9 @@ function Convert-BitableRowToItem {
         nextStep    = (& $str (Get-BitableRowValue -Row $Row -Name $NextStepField)).Trim()
         priority    = $priority
         intervalMin = $intervalMin
+        # 日程三态标签（set / stopped / unset）：与兄弟仓 dsh-patrol 同一套取值与判定顺序。
+        # 它只给行贴标签，不改调度口径——stopped 与 unset 在 due 判定里同样不派发。
+        scheduleState = $scheduleState
         threadId    = $threadId
         fake        = $fake
         lastRun     = $lastRun

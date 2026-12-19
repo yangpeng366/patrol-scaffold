@@ -23,6 +23,10 @@
 
 $script:PatrolRepoRoot = Split-Path -Parent $PSScriptRoot
 
+# 日程三态（scheduleState）的读法住在调度层，本文件只消费不另立一套：
+# 词表事实源是兄弟仓 dsh-patrol 的 src/core/schedule.ts（set / stopped / unset）。
+. (Join-Path $script:PatrolRepoRoot 'scripts\patrol-schedule.ps1')
+
 function Get-PatrolAdapterDescriptor {
     # 读取 adapters/<provider>.adapter.json（契约声明的唯一入口）
     param([Parameter(Mandatory)][string]$Provider)
@@ -138,9 +142,17 @@ function ConvertTo-PatrolItem {
     $priority = if ($null -ne $o['priority']) { ([string]$o['priority']).Trim().ToUpperInvariant() } else { 'P2' }
     if ($priority -notin @('P0', 'P1', 'P2')) { $priority = 'P2' }
 
+    # 日程三态 + 分钟数：读法在调度层（scripts/patrol-schedule.ps1::Get-PatrolScheduleReading），
+    # 词表事实源是兄弟仓 dsh-patrol 的 src/core/schedule.ts（set / stopped / unset），本仓不抄第二份。
+    # 源层已经判过的（bitable 适配器按单元格原值判的）保留源层的判定；其余 provider 给的是原始
+    # intervalMin，就按原值自判——同一个词汇函数，local-json 与 bitable 两条路径同一口径。
+    $stated = ''
+    if ($o.Contains('scheduleState')) { $stated = [string]$o['scheduleState'] }
+    $schedule = Get-PatrolScheduleReading -IntervalRaw $o['intervalMin'] -Stated $stated
+    # 分钟数取 floor（45.7 -> 45，与 dsh 的 Math.floor、bitable 适配器同口径）；
+    # 不用 [int] 强转：那是四舍五入（45.7 -> 46），且字符串 '45.7' 会被直接判成 0（等于停跑）。
     $interval = 0
-    if ($null -ne $o['intervalMin']) { try { $interval = [int]$o['intervalMin'] } catch { $interval = 0 } }
-    if ($interval -lt 0) { $interval = 0 }
+    if ($schedule.Minutes -gt 0) { $interval = $schedule.Minutes }
 
     $lastRun = $o['lastRun']
     if ($lastRun -is [datetime]) { $lastRun = $lastRun.ToString('o') }
@@ -160,6 +172,9 @@ function ConvertTo-PatrolItem {
         nextStep = if ($null -ne $o['nextStep']) { [string]$o['nextStep'] } else { '' }
         priority = $priority
         intervalMin = $interval
+        # 日程三态：set（有人给了间隔）/ stopped（有人写了 0）/ unset（这一格没人写）。
+        # 只贴标签，不改调度口径——stopped 与 unset 在 due 判定里同样不派发。
+        scheduleState = $schedule.State
         threadId = $threadId
         fake = $fake
         lastRun = $lastRun

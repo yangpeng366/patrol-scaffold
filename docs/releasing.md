@@ -111,15 +111,15 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-csv-file-adapter.ps1` | `summary pass=43 fail=0` | `fail>0` |
 | `verify-command-adapter.ps1` | `summary pass=45 fail=0` | `fail>0` |
 | `verify-bitable-live.ps1` | `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，默认离线档只跑自测；skip 是那一段） | `fail>0`（缺凭据只 SKIP，不算红） |
-| `verify-disabled-scheduling.ps1` | `summary pass=13 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
+| `verify-disabled-scheduling.ps1` | `summary pass=32 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
 | `verify-writeback-plan.ps1` | `summary pass=51 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-gate-claims.ps1` | `summary pass=20 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-interval-zero-claims.ps1` | `summary pass=38 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-scan-scope-selfproof.ps1` | `summary pass=19 fail=0` + `RESULT: PASS` | `fail>0` |
-| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass13 / writeback-plan=pass51 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
+| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass32 / writeback-plan=pass51 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
 | `verify-decision-prompt.ps1` | `summary pass=27 fail=0` | `fail>0` |
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
-| `verify-item-parity-e2e.ps1` | `summary items=7 fields-per-item=20 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
+| `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
 | `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 77，干净安装即 `checked=77 ok=77`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
 | `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |

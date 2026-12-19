@@ -24,10 +24,17 @@
 
   断言：集合相等（due / disabled 逐 id）+ 单点分支 + 三者分区完整（due+disabled+pending=行数）。
 
-  自证（默认开启，-NoSelfTest 关闭）：在 %TEMP% 造 3 个变异副本，断言闸门自己会红——
+  日程三态（scheduleState）：同一文件末尾的 Get-PatrolScheduleReading 把「间隔格」的原始值读成
+  set / stopped / unset 三态——显式 0 = stopped（有人写了 0）、缺列 / 空 / 非数 / 负数 = unset
+  （没人写这一格）、正数 = set。这段只给行贴标签，不改调度口径（stopped 与 unset 同样不进 due）。
+  另有 item 层断言：bitable 路径（Convert-BitableRowToItem）与 local-json 路径
+  （ConvertTo-PatrolItem）对同一逻辑行必须给同一个 scheduleState。
+
+  自证（默认开启，-NoSelfTest 关闭）：在 %TEMP% 造 4 个变异副本，断言闸门自己会红——
     A) 去掉 `<=0` 跳过（只判 null）      -> 0 与负数漏进 due，必须 FAIL 且点名「0 -> 停跑」
     B) 恢复旧口径 `<=0 -> 60`（回退）    -> 0 与负数漏进 due，必须 FAIL 且点名「0 -> 停跑」
     C) `lastRun` 空时 `continue`（漏派）  -> 没跑过的行不再到期，必须 FAIL 且点名「lastRun 空」
+    D) 日程三态判错（显式 0 判成 set）   -> 三态断言必须 FAIL 且点名「显式 0 -> stopped」
   变异只落在 %TEMP%，仓库零污染；变异锚点找不到即 FAIL（防止源码改形后自证悄悄失效）。
 
   用法：
@@ -180,6 +187,106 @@ function Test-FixtureSemantics {
     return $checks.ToArray()
 }
 
+<#
+    日程三态（scheduleState）的判定断言：显式 0 -> stopped、缺列 -> unset、正数 -> set，
+    以及「两个读取口同口径」。dot-source 被测模块后调用，测的就是生产路径。
+    dot-source 的函数落在本函数作用域内，调用方拿不到，也避免多次 dot-source 互相污染。
+#>
+function Get-ScheduleStateChecks {
+    param([string]$ModulePath)
+    . $ModulePath
+    $checks = New-Object System.Collections.Generic.List[object]
+
+    $readings = @(
+        @{ Label = '显式 0 -> stopped'; Value = 0; Want = 'stopped'; WantMin = 0 },
+        @{ Label = '缺列($null) -> unset'; Value = $null; Want = 'unset'; WantMin = 0 },
+        @{ Label = '正数 45 -> set'; Value = 45; Want = 'set'; WantMin = 45 },
+        @{ Label = '负数 -15 -> unset'; Value = -15; Want = 'unset'; WantMin = 0 },
+        @{ Label = '文本 "soon" -> unset'; Value = 'soon'; Want = 'unset'; WantMin = 0 },
+        @{ Label = '空串 -> unset'; Value = ''; Want = 'unset'; WantMin = 0 },
+        @{ Label = '小数 45.7 -> set（分钟数 floor 成 45，不四舍五入成 46）'; Value = 45.7; Want = 'set'; WantMin = 45 },
+        @{ Label = '布尔 $true -> unset（布尔不是能用的间隔）'; Value = $true; Want = 'unset'; WantMin = 0 }
+    )
+    foreach ($r in $readings) {
+        $got = Get-PatrolScheduleReading -IntervalRaw $r.Value
+        $ok = ($got.State -eq $r.Want) -and ($got.Minutes -eq $r.WantMin)
+        $checks.Add((New-Check $ok ("日程三态：{0}" -f $r.Label) ("state={0} minutes={1}（期望 {2} / {3}）" -f $got.State, $got.Minutes, $r.Want, $r.WantMin)))
+    }
+
+    # stated 一支：显式 0 时，来源说「没给」就不算「有人停跑」；未知取值按「没说明」处理。
+    $r1 = Get-PatrolScheduleReading -IntervalRaw 0 -Stated 'unset'
+    $checks.Add((New-Check ($r1.State -eq 'unset') '日程三态：stated=unset 且显式 0 -> unset（来源说没给，不算有人停跑）' ("state={0}" -f $r1.State)))
+    $r2 = Get-PatrolScheduleReading -IntervalRaw 0 -Stated 'stopped'
+    $checks.Add((New-Check ($r2.State -eq 'stopped') '日程三态：stated=stopped 且显式 0 -> stopped' ("state={0}" -f $r2.State)))
+    $r3 = Get-PatrolScheduleReading -IntervalRaw 0 -Stated 'parked'
+    $checks.Add((New-Check ($r3.State -eq 'stopped') '日程三态：stated 为未知取值时按「没说明」处理，退回按数字自判（显式 0 -> stopped）' ("state={0}" -f $r3.State)))
+
+    # 两个读取口必须同口径：调度层取整后的分钟数 == 三态读取口取整后的分钟数（null 与否也一致）。
+    $mismatch = @()
+    foreach ($v in @($null, '', 'soon', 0, 45, -15, 45.7, $true, '0', '45')) {
+        $a = ConvertTo-PatrolInterval -Value $v
+        $b = Get-PatrolIntervalNumber -Value $v
+        $same = (($null -eq $a) -and ($null -eq $b)) -or (($null -ne $a) -and ($null -ne $b) -and ([int][math]::Floor($b) -eq $a))
+        if (-not $same) { $mismatch += ("[{0}] interval={1} number={2}" -f $v, $a, $b) }
+    }
+    $checks.Add((New-Check ($mismatch.Count -eq 0) '日程三态：两个读取口同口径（ConvertTo-PatrolInterval 与 Get-PatrolIntervalNumber 对同一批值一致）' ($mismatch -join ' ; ')))
+
+    return $checks.ToArray()
+}
+
+<#
+    item 层（归一层）断言：bitable 路径（Convert-BitableRowToItem，按单元格原值判）与
+    local-json 路径（ConvertTo-PatrolItem，按原始 intervalMin 自判）对同一逻辑行必须给同一个
+    scheduleState。这段测的是仓内生产实现，与 -Module 无关（-Module 只换调度层被测文件）。
+#>
+function Get-ItemLayerChecks {
+    param([string]$RepoRoot)
+    . (Join-Path $RepoRoot 'scripts\patrol-provider.ps1')
+    . (Join-Path $RepoRoot 'scripts\BitAbleAdapter.ps1')
+    $checks = New-Object System.Collections.Generic.List[object]
+
+    $bitableCases = @(
+        @{ Label = 'bitable 路径：显式 0 -> stopped'; Interval = 0; Want = 'stopped' },
+        @{ Label = 'bitable 路径：缺列 -> unset'; Interval = $null; Want = 'unset' },
+        @{ Label = 'bitable 路径：正数 90 -> set'; Interval = 90; Want = 'set' }
+    )
+    foreach ($c in $bitableCases) {
+        $row = [pscustomobject]@{ 'record_id' = 'row-x'; '项目名' = 'x' }
+        if ($null -ne $c.Interval) { $row | Add-Member -NotePropertyName '巡检间隔(分钟)' -NotePropertyValue $c.Interval }
+        $got = Convert-BitableRowToItem -Row $row
+        $checks.Add((New-Check ($got.scheduleState -eq $c.Want) ("日程三态：{0}" -f $c.Label) ("state={0}" -f $got.scheduleState)))
+    }
+
+    $localCases = @(
+        @{ Label = 'local-json 路径：显式 0 -> stopped'; Interval = 0; Want = 'stopped' },
+        @{ Label = 'local-json 路径：缺 intervalMin -> unset'; Interval = $null; Want = 'unset' },
+        @{ Label = 'local-json 路径：正数 45 -> set'; Interval = 45; Want = 'set' }
+    )
+    foreach ($c in $localCases) {
+        $raw = [ordered]@{ id = 'row-x'; title = 'x' }
+        if ($null -ne $c.Interval) { $raw['intervalMin'] = $c.Interval }
+        $got = ConvertTo-PatrolItem -Item ([pscustomobject]$raw)
+        $checks.Add((New-Check ($got.scheduleState -eq $c.Want) ("日程三态：{0}" -f $c.Label) ("state={0}" -f $got.scheduleState)))
+    }
+
+    # 两条路径对同一逻辑行必须同口径（同一行喂两边，标签与期望一致）
+    $mismatch = @()
+    foreach ($c in @(@{ I = 0; Want = 'stopped' }, @{ I = 45; Want = 'set' }, @{ I = $null; Want = 'unset' })) {
+        $row = [pscustomobject]@{ 'record_id' = 'row-x'; '项目名' = 'x' }
+        if ($null -ne $c.I) { $row | Add-Member -NotePropertyName '巡检间隔(分钟)' -NotePropertyValue $c.I }
+        $b = Convert-BitableRowToItem -Row $row
+        $raw = [ordered]@{ id = 'row-x'; title = 'x' }
+        if ($null -ne $c.I) { $raw['intervalMin'] = $c.I }
+        $l = ConvertTo-PatrolItem -Item ([pscustomobject]$raw)
+        if (($b.scheduleState -ne $l.scheduleState) -or ($l.scheduleState -ne $c.Want)) {
+            $mismatch += ("间隔={0} bitable={1} local-json={2}（期望 {3}）" -f $c.I, $b.scheduleState, $l.scheduleState, $c.Want)
+        }
+    }
+    $checks.Add((New-Check ($mismatch.Count -eq 0) '日程三态：bitable 与 local-json 两条路径同一口径（同一逻辑行给同一个标签）' ($mismatch -join ' ; ')))
+
+    return $checks.ToArray()
+}
+
 function New-MutantModule {
     param([string]$SourcePath, [string]$DestinationPath, [string[]]$Replacements)
     $text = [System.IO.File]::ReadAllText($SourcePath, $script:Utf8)
@@ -203,6 +310,7 @@ function Invoke-MutantCheck {
     try {
         $selection = Get-FixtureSelection -ModulePath $MutantPath
         $checks = @(Test-FixtureSemantics -Selection $selection)
+        $checks += @(Get-ScheduleStateChecks -ModulePath $MutantPath)
         $failed = @($checks | Where-Object { -not $_.Ok })
         $named = @($failed | Where-Object { $_.Label -like ('*' + $ExpectFailFragment + '*') })
         return [pscustomobject]@{
@@ -243,6 +351,15 @@ catch {
 foreach ($check in @(Test-FixtureSemantics -Selection $selection)) {
     Write-Check $check.Ok $check.Label $check.Detail
 }
+
+foreach ($check in @(Get-ScheduleStateChecks -ModulePath $Module)) {
+    Write-Check $check.Ok $check.Label $check.Detail
+}
+
+foreach ($check in @(Get-ItemLayerChecks -RepoRoot $repoRoot)) {
+    Write-Check $check.Ok $check.Label $check.Detail
+}
+
 Write-Host ('summary pass={0} fail={1}' -f $script:Pass, $script:Fail)
 
 $selfFail = 0
@@ -256,6 +373,7 @@ else {
     try {
         $guard = '        if (($null -eq $interval) -or ($interval -le 0)) { $disabled.Add($it); continue }'
         $nolast = '        if ($null -eq $last) { $due.Add($it); continue }'
+        $stateZero = '        $state = if ($Stated -eq ''unset'') { ''unset'' } else { ''stopped'' }'
 
         $mutants = @(
             @{
@@ -275,6 +393,12 @@ else {
                 Path       = Join-Path $sandbox 'mutant-c.ps1'
                 Replace    = @($nolast, '        if ($null -eq $last) { continue }')
                 ExpectFail = 'lastRun 空'
+            },
+            @{
+                Name       = 'D) 日程三态判错（显式 0 判成 set）'
+                Path       = Join-Path $sandbox 'mutant-d.ps1'
+                Replace    = @($stateZero, '        $state = if ($Stated -eq ''unset'') { ''unset'' } else { ''set'' }')
+                ExpectFail = '显式 0 -> stopped'
             }
         )
 

@@ -77,7 +77,11 @@ nssm Windows service) that fires the scheduler each interval.
 Every provider must expose three canonical functions:
 
 - `Get-PatrolItems`   -> list-items(): `[{ id, title, repoPath, description,
-  nextStep, priority, intervalMin, threadId, fake }]`
+  nextStep, priority, intervalMin, scheduleState, threadId, fake }]`
+- `scheduleState` on every row: `set` (positive interval) / `stopped` (an explicit `0`)
+  / `unset` (nobody filled the cell). Vocabulary owned by dsh-patrol's
+  `src/core/schedule.ts`, read once in `scripts/patrol-schedule.ps1::Get-PatrolScheduleReading`;
+  it labels rows and never changes what the scheduler dispatches.
 - `Save-PatrolItems`  -> write-back(id, { currentStage, nextStep, achievement, threadId })
 - `Resolve-ItemName`  -> resolve-name(id) -> human label for the digest
 

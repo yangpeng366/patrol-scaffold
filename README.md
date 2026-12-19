@@ -99,6 +99,12 @@ pwsh -File patrol-loop.ps1 -TasksFile sample-tasks.json -Once -DryRun
 > dsh 的 auto 模式，**必须先做映射**（停跑行换标记，或改 `itemIsDue`），否则已停行会被每 60 分钟
 > 唤醒一次。本仓不改兄弟仓，门禁 `tests/verify-disabled-scheduling.ps1` 只钉本仓口径。
 
+**日程三态（`scheduleState`）**：归一层给每行贴一个标签——正数 = `set`（在跑）、显式 `0` = `stopped`
+（有人写了「这行停跑」）、缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）。取值事实源在兄弟仓
+dsh-patrol 的 `src/core/schedule.ts`，本仓只消费不另立一份（`scripts/patrol-schedule.ps1::Get-PatrolScheduleReading`）。
+三态**只贴标签，不改调度口径**：上表里 `stopped` 与 `unset` 同样不进 due，区别在日志与写回计划里分得出
+「被停掉」与「被忘了」。
+
 ## Provider 支持边界（0.2.0 实测，0.3.0 未改 provider 面）
 
 | provider | kind | 凭据 / 网络 | 契约自测 | 本仓离线覆盖 | 写回行为 |
@@ -184,13 +190,15 @@ pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1        # 动态：同一�
 ### 调度语义闸门：`0` / 空 = 停跑
 
 ```powershell
-pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1   # 停跑语义：13 条断言 + 3 个变异自证
+pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1   # 停跑语义 + 日程三态：32 条断言 + 4 个变异自证
 ```
 
 它直接打生产路径上的同一个函数（`scripts/patrol-schedule.ps1::Get-PatrolDueSelection`，`patrol-loop.ps1`
 也 dot-source 它）：`0` / 缺列 / 负数 / `null` / 空串必须进 `disabled` 且不进 `due`；`intervalMin=90` 刚跑过
-不进（但也不是 disabled）、超期才进；`intervalMin=1` 且 `lastRun` 空必须进。脚本在 %TEMP% 造 3 个变异副本
-自证闸门不会说谎——去掉 `<=0` 跳过、恢复旧口径 `<=0 -> 60`、把 `lastRun` 空改成不派发，三种改坏都必须判红
+不进（但也不是 disabled）、超期才进；`intervalMin=1` 且 `lastRun` 空必须进。同一道闸门还钉日程三态：
+显式 `0` = `stopped`、缺列 / 空 / 非数 / 负数 = `unset`、正数 = `set`，且 bitable 路径与 local-json
+路径对同一逻辑行给同一个标签。脚本在 %TEMP% 造 4 个变异副本自证闸门不会说谎——去掉 `<=0` 跳过、
+恢复旧口径 `<=0 -> 60`、把 `lastRun` 空改成不派发、把三态的显式 `0` 判成 `set`，四种改坏都必须判红
 并点名到具体断言。
 
 运行时对了还不够，散文也得守：`tests/verify-interval-zero-claims.ps1` 把「实现事实 + 文档口径」一起钉——
