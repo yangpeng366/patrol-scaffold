@@ -168,7 +168,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - **受控文件一律取自 HEAD blob**（`git cat-file blob`），不读工作区。理由不只是「用户的未提交改动」：
   `core.autocrlf=true` 的 Windows 上工作区是 CRLF，直接拷会让一行没改的文件在归档里与 HEAD 差换行符
   （2026-11-30 实测：8 个文件、解包后 `verify-install-drift` 报 `content … 仅换行符不同`，`checked=68 ok=60 fail=8`）。
-  现在有 `tracked-from-head` 逐条守住，同一份归档解包后自检是 `checked=73 ok=73 fail=0`。
+  现在有 `tracked-from-head` 逐条守住，同一份归档解包后自检是 `checked=74 ok=74 fail=0`。
 - 发布物结构：
 
 ```
@@ -225,6 +225,7 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 2026-12-15 | 0.3.0 | `b318c85` | 70（+`SHA256SUMS.txt` = 71 条目） | `_releases\patrol-scaffold-0.3.0-b318c85\`（已另存持久副本） | 370557 | `f249768b` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-17 | 0.3.0 | `7144c0f` | 72（+`SHA256SUMS.txt` = 73 条目） | `_releases\patrol-scaffold-0.3.0-7144c0f\`（已另存持久副本） | 379261 | `85027588` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-17 | 0.3.0 | `0bc3fa8` | 73（+`SHA256SUMS.txt` = 74 条目） | `_releases\patrol-scaffold-0.3.0-0bc3fa8\`（已另存持久副本） | 385153 | `d9acc126` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-19 | 0.3.0 | `b2d9a39` | 74（+`SHA256SUMS.txt` = 75 条目） | `_releases\patrol-scaffold-0.3.0-b2d9a39\`（已另存持久副本） | 389375 | `372239a3` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
@@ -296,6 +297,18 @@ sidecar _releases\patrol-scaffold-0.3.0-7144c0f\patrol-scaffold-0.3.0.zip.sha256
 sha256  d9acc126ba0db7e1fa6843c5365aff1917438d7194b610161120cd80badaffd3
 sidecar _releases\patrol-scaffold-0.3.0-0bc3fa8\patrol-scaffold-0.3.0.zip.sha256
 打包时 git status --short：<clean>；sourced 73/73 受控文件取自 HEAD blob
+```
+
+**0.3.0 第七次候选（2026-12-19，base commit `b2d9a39`）**：本仓新增了 `docs/parked-writeback-proposal.md`
+（停跑行不该被写回的待拍板提案）并更正了演练文档里的措辞，受控文件从 73 变 74，所以按新 HEAD 重打一次——
+13 项 verify 仍全 `ok`，并**另存到持久目录** `_releases\patrol-scaffold-0.3.0-b2d9a39\`；解包后交 `verify-install-drift` 实检
+`checked=74 ok=74 fail=0 missing=0 content=0 bom=0 extra=0`，同机连跑两次 sha256 相同。
+第六次候选可由 base commit `0bc3fa8` 复现。
+
+```
+sha256  372239a3c29872d0835a76d7cf474d72c5f118aab285b498d48fbb5a649a5872
+sidecar _releases\patrol-scaffold-0.3.0-b2d9a39\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：<clean>；sourced 74/74 受控文件取自 HEAD blob
 ```
 
 0.2.0 那次 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
