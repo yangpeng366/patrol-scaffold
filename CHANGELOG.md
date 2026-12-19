@@ -67,6 +67,18 @@
   全程没看 `intervalMin` → 停跑行也走到 `status='apply'`。提案给了三个方案（推荐 A：在 `New-WritebackPlan` 里
   复用调度层 `ConvertTo-PatrolInterval` 的停跑谓词 → 新状态 `parked`，**不动 item 契约**）、方案 A 的落地清单、
   契约代价 / 跨仓同源影响、迁移与回退，以及三件待拍板的小事（方案选择 / 状态名 / 缺 `intervalMin` 的口径）。
+- **两份待拍板提案（只写文档，未动任何生产码）**：①`docs/multi-provider-assembly-proposal.md`——「一轮装配多个
+  provider」的提案：先核实前提，结论是「**装配层已经支持同进程装多家**」（`Install-PatrolProviderFunctions`
+  每次调用前按 provider 复位同名契约函数，`adapter-contract-test.ps1` 与 `verify-provider-isolation.ps1`
+  都在一个进程里装过多家），真缺口在**轮次层没有行级 provider 归属**：digest 行不带 provider、运行态键只有 id、
+  两份 digest 手工合并会把 A 源的行送进 B 源的 writer（**会写错表**，不是显示问题）；三个方案，推荐 A＝
+  轮次层引入行级 provider 归属，**装配层与 item 契约零改动**。②`docs/parked-writeback-plan-a-checklist.md`——
+  上一条停跑行提案（`docs/parked-writeback-proposal.md`）的**方案 A 施工单**：逐文件改动（只改
+  `scripts/patrol-writeback.ps1` 一个生产文件 + 扩一道既有闸门）、要加的断言与变异自证、文档连带项、灰度与回退。
+  **各自要拍板什么**：多 provider 提案拍三件——state 口径（复合键 `provider|id` + 兼容读旧格式）、多值语法
+  （`PATROL_ADAPTER` 逗号分隔 + 新增 `-Adapters` 参数并存）、写回口径（一轮一份计划、按行分派）＋附带「某家
+  缺凭据是整轮失败还是该家 SKIP 其余照跑」；停跑施工单拍三件——方案 A / B / C、新状态名 `parked` 独立还是并入
+  `empty`、缺 `intervalMin` 的 digest 行算停跑还是放行。**拍板前不动码**：两份都只进文档与清单。
 - **CI 补跑三道此前漏掉的闸门**：`verify-provider-isolation`（发布清单里列着、CI 并不跑，provider 同名函数遮蔽回归无人守）、
   `verify-install-sync`（随仓发布的 `sync-install.ps1` 是会写文件、方向写错不可逆的工具，此前没有行为闸门在 CI 里钉住）、
   以及本轮新增的清单同源闸门。- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
@@ -314,7 +326,7 @@
   且只申请 `base:record:update`、不申请 delete。
 - **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。发布须「先定
   tag 的 commit，再按那个 commit 重打归档」，两边 sha256 才对得上（`docs/releasing.md` §6）。
-- **受控文件从 66 变 72**（新增 `tests/verify-ci-gate-parity.ps1`、`tests/verify-release-readiness.ps1`、`tests/verify-bitable-writeback.ps1` 与其 mock 助手，并改了 CI 工作流）：安装漂移自检的
+- **受控文件从 66 变 77**（新增 `tests/verify-ci-gate-parity.ps1`、`tests/verify-release-readiness.ps1`、`tests/verify-bitable-writeback.ps1` 与其 mock 助手、改了 CI 工作流，以及 `docs/bitable-writeback-drill.md` 与三份待拍板 / 施工文档、`scripts/drill-real-table-writeback.ps1`）：安装漂移自检的
   `checked=<N>` 随 HEAD 增长，别当常量背——对不上先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`%TEMP%` 里的归档会被系统清理**（2026-12-13 实测）：只留路径没有用，`sha256` + `SHA256SUMS.txt`
   才是别人能复核的判据；产物要留实物就另存到持久目录（`docs/releasing.md` §2.3）。
