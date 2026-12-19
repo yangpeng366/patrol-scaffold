@@ -208,6 +208,7 @@ AST 断言调度层与契约层都没有默认间隔回退，再按段落/表格
 ```powershell
 pwsh -NoProfile -File tests/verify-interval-zero-claims.ps1   # 38 条断言
 pwsh -NoProfile -File tests/verify-doc-gate-claims.ps1        # 20 条断言（同族：双门散文闸门）
+pwsh -NoProfile -File tests/verify-doc-commands.ps1           # 10 条断言（同族：文档命令示例 ↔ 脚本 param() 逐参数对拍）
 pwsh -NoProfile -File tests/verify-scan-scope-selfproof.ps1   # 19 条断言（扫描面收口自证：把上面两道闸门各跑 A/B/C 三段）
 pwsh -NoProfile -File tests/verify-gate-claim-counts.ps1       # 断言数机器对拍：文档里的 pass=N vs 六道闸门实测 summary
 ```

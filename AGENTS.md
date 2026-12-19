@@ -73,6 +73,10 @@ pwsh -NoProfile -File tests/verify-gate-claim-counts.ps1
 pwsh -NoProfile -File tests/verify-decision-prompt.ps1
 #   → summary pass=27 fail=0
 
+# 文档命令示例 ↔ 脚本参数面对拍：文档写了脚本不接受的参数即判红（防 -Adapter 那类静默坑）
+pwsh -NoProfile -File tests/verify-doc-commands.ps1
+#   → summary pass=10 fail=0 + RESULT: PASS
+
 # 黄金样本脱敏自测：正向白名单 + 反向查泄漏
 pwsh -NoProfile -File tests/verify-bitable-golden-sanitizer.ps1
 #   → RESULT: PASS
@@ -215,6 +219,7 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1          # 契约自测 
 pwsh -NoProfile -File tests/verify-adapter-spec.ps1             # 描述文件漂移
 pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1      # 停跑语义 + 日程三态 pass=32 fail=0
 pwsh -NoProfile -File tests/verify-interval-zero-claims.ps1     # 口径散文（0 = 停跑）pass=38 fail=0
+pwsh -NoProfile -File tests/verify-doc-commands.ps1         # 文档命令示例 ↔ 脚本参数面对拍 pass=10 fail=0
 pwsh -NoProfile -File tests/verify-decision-prompt.ps1          # 提示词决策层 pass=27 fail=0
 pwsh -NoProfile -File tests/verify-bitable-golden-sanitizer.ps1 # 黄金样本脱敏
 pwsh -NoProfile -File tests/verify-bitable-live.ps1           # bitable 只读实跑闸门（默认离线，live 段 SKIP）

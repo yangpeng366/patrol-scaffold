@@ -166,7 +166,7 @@
 1. **拍板**：§0 三项定案（方案 A / 状态名 / 缺列口径）。
 2. **只改生产码**：`scripts/patrol-writeback.ps1`（§1.1 的 5 处，约 10 行）。
 3. **扩闸门**：`tests/verify-writeback-plan.ps1`（§1.2 + §2），**记得 §9 拷贝清单加 `patrol-schedule.ps1`**。
-4. **跑两道相关闸门**：`tests/verify-writeback-plan.ps1`（应 `summary pass=63 fail=0`）、`tests/verify-disabled-scheduling.ps1`（应仍 13 条全绿，证明调度层语义没被碰）。
+4. **跑两道相关闸门**：`tests/verify-writeback-plan.ps1`（应 `summary pass=51 fail=0`）、`tests/verify-disabled-scheduling.ps1`（应仍 32 条全绿，证明调度层语义没被碰）。
 5. **跑全量门禁**：`docs/releasing.md:38-73` 的清单（二十一/二十三条）+ `:78-81` 的本机两道；另跑 `docs/releasing.md:139-147` 的 §1.2 dry-run（期望 `due=1/3 disabled=2` 不变）。
 6. **preview 档实测**（零写入）：拿一份真实 digest 跑 `scripts/patrol-writeback.ps1`（不带 `-Apply`），确认 `parked` 行出现、`apply` 行数减少、末尾仍是「零远端写入、账本未改动」。
 7. **演练表落笔一轮**：按 `docs/bitable-writeback-drill.md` §4 六步走完（含第 3 步先存快照、第 5 步读回核对）。**真表在此之前不许用。**
@@ -190,7 +190,7 @@
 | 闸门 | 覆盖面 | 本轮实测（HEAD `e0a216a`，兄弟仓 `D:\gitAll\dsh-patrol` 在位） | 方案 A 的影响 |
 |---|---|---|---|
 | `tests/verify-item-contract-parity.ps1` | 两仓 `schemas/item.schema.json` 的**约束面**逐键比对（type / required / enum / minimum …，`tests/verify-item-contract-parity.ps1:12-14`） | `RESULT: PASS`、`summary pass=1 fail=0 skip=0`；只打一条 NOTE（顶层 `/description` 文案差异，注释面按 `tests/verify-item-contract-parity.ps1:53` 的 `AnnotationKeys` 只 NOTE 不 FAIL） | **无**：方案 A 不改 `schemas/item.schema.json`（`schemas/item.schema.json:6` 的 `required` 与 `:15` 的 `intervalMin` 原样）→ 约束面不变、NOTE 不变 |
-| `tests/verify-item-parity-e2e.ps1` | 动态对拍：7 个 item × 20 个字段的归一结果逐项比 | `summary items=7 fields-per-item=20 diffs=0` + `RESULT: PASS` | **无**：方案 A 不碰归一层（`scripts/patrol-provider.ps1:126` 的 `ConvertTo-PatrolItem`） |
+| `tests/verify-item-parity-e2e.ps1` | 动态对拍：10 个 item × 21 个字段的归一结果逐项比 | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS` | **无**：方案 A 不碰归一层（`scripts/patrol-provider.ps1:126` 的 `ConvertTo-PatrolItem`） |
 
 **结论**：兄弟仓 `dsh-patrol` **不需要任何改动**。方案 A 改的是「写回层的计划状态」，不进 item 契约、
 不进归一规则、不进词表。**对比方案 B**（显式加 `parked` 字段）才会触发跨仓同源：兄弟仓
@@ -239,7 +239,7 @@
   `tests/verify-doc-gate-claims.ps1` → `summary pass=20 fail=0`；
   `tests/verify-release-readiness.ps1` → `summary pass=18 skip=0 fail=0`；
   `tests/verify-item-contract-parity.ps1` → `RESULT: PASS`（+ selftest 7）；
-  `tests/verify-item-parity-e2e.ps1` → `summary items=7 fields-per-item=20 diffs=0` + `RESULT: PASS`。
+  `tests/verify-item-parity-e2e.ps1` → `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`。
 - **只读核源码**：`scripts/patrol-writeback.ps1`、`scripts/patrol-schedule.ps1`、`scripts/patrol-loop.ps1`、
   `scripts/patrol-provider.ps1`、`schemas/item.schema.json`、`tests/*`、`docs/*`、兄弟仓 `dsh-patrol` 的 `src/mapping.ts`
   与 `schemas/item.schema.json`。

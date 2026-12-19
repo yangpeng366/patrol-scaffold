@@ -26,7 +26,7 @@
     用法：
       pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1
       pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1 -DshRepo D:\gitAll\dsh-patrol
-      pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1 -Verbose   # 额外打印 node 命令行
+      pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1 -DshRepo D:\gitAll\dsh-patrol -Adapter .\scripts\BitAbleAdapter.ps1   # 指定本仓适配器路径；本脚本没有 CmdletBinding，Verbose 这类通用参数会被静默忽略
 #>
 param(
     # 兄弟仓 dsh-patrol 的克隆根目录；不给则按仓库相对位置找 ..\dsh-patrol

@@ -31,23 +31,33 @@ pwsh -NoProfile -File scripts/patrol-loop.ps1 -TasksFile scripts/sample-tasks.js
 
 换成 `local-json` 就换成另一个源，**没有第三种读法**：`scripts/patrol-loop.ps1:29` 只认 `$env:PATROL_ADAPTER` 这一个变量，取值是单值字符串，没有列表语法。
 
-### 1.2 附带发现：文档里唯一的命令行切换法是**静默失效**的
+### 1.2 附带发现：文档里唯一的命令行切换法曾是**静默失效**的（已修）
 
-`docs/adapting-a-provider.md:32` 教下游 agent 这样跑：
-
-```
-pwsh -File scripts/patrol-loop.ps1 -Adapter <name> -TasksFile <file> -Once -DryRun
-```
-
-但 `scripts/patrol-loop.ps1` **没有 `-Adapter` 参数**——参数表在 `:13-23`，只有 `TasksFile` / `BitableConfigPath` / `MaxChildren` / `RoundTimeoutSec` / `DryRun` / `Once` / `JevShadow*` / `StateFile`。实测：
+`docs/adapting-a-provider.md:32` 曾经教下游 agent 这样跑：
 
 ```
-pwsh -NoProfile -File scripts/patrol-loop.ps1 -Adapter command -TasksFile scripts/sample-tasks.json -Once -DryRun
+pwsh -File scripts/patrol-loop.ps1 -Adapter <name> -TasksFile <file> -Once -DryRun   # ❌ 反例：-Adapter 不是本脚本的参数
+```
+
+但 `scripts/patrol-loop.ps1` **没有 `-Adapter` 参数**——参数表在 `:13-23`，只有 `TasksFile` / `BitableConfigPath` / `MaxChildren` / `RoundTimeoutSec` / `DryRun` / `Once` / `JevShadow*` / `StateFile`。实测（2026-12-19）：
+
+```
+pwsh -NoProfile -File scripts/patrol-loop.ps1 -Adapter command -TasksFile scripts/sample-tasks.json -Once -DryRun   # ❌ 反例：不报错、也不换源
   → [round] due=1/3 disabled=2 maxChildren=2 dryRun=True      # 不报错
   → digest.method = local-json                                  # 但 provider 没换！
 ```
 
-**不报错、也不换源**，照文档跑的人会以为已经切到 `command`，实际跑的是默认的 `local-json`。这不属本提案范围（§8），但它说明 provider 的**切换面窄到只剩一个环境变量**——这正是「一轮一个源」在运维层的真实体感来源。
+**不报错、也不换源**，照文档跑的人会以为已经切到 `command`，实际跑的是默认的 `local-json`。根因是脚本**没有 `[CmdletBinding()]`**：未知参数静默落进 `$args`，而 `scripts/patrol-loop.ps1:29` 只认 `$env:PATROL_ADAPTER` 这一个变量。
+
+**本轮已修**：正确写法是环境变量，唯一的切换面窄到只剩它——这正是「一轮一个源」在运维层的真实体感来源。
+
+```
+$env:PATROL_ADAPTER='command'; pwsh -NoProfile -File scripts/patrol-loop.ps1 -TasksFile scripts/sample-tasks.json -Once -DryRun
+  → [round] due=2/3 disabled=1 maxChildren=2 dryRun=True      # provider 换成了 command
+  → digest.method = command
+```
+
+防回潮：`tests/verify-doc-commands.ps1`（文档命令示例 ↔ 脚本 `param()` 逐参数对拍），已接进 `.github/workflows/verify.yml`。
 
 ### 1.3 digest 里没有行级归属：写回时无法判断某行该回哪张表
 
@@ -192,7 +202,7 @@ $keySource = 'v1|{0}|{1}|{2}|{3}|{4}' -f $ProviderName, $TargetName, $stamp, $id
 
 - **不动 item 契约**（`schemas/item.schema.json`）、**不动兄弟仓 dsh-patrol**。
 - **不动装配层的三个槽位与隔离机制**——`Install-PatrolProviderFunctions`（`scripts/patrol-provider.ps1:173`）已经够用，**不在轮次层重造一套 provider 注册表**。
-- **不动停跑语义**（`intervalMin` 0/空/缺列/负数 = 停跑，已由 13 条断言钉住）。
+- **不动停跑语义**（`intervalMin` 0/空/缺列/负数 = 停跑，已由 32 条断言钉住）。
 - **不改回写层的幂等键算法**（`scripts/patrol-writeback.ps1:228` 已含 provider，直接复用）。
 - **不做跨 provider 的 worker 路由**：一条 item 仍由一个 worker 处理；不引入「A 源的行派给 B 源的 agent」这类语义。
 - **不新增 provider**（本提案不落任何 `adapters/*.adapter.json`）。

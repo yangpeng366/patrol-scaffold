@@ -25,7 +25,7 @@
 
 ---
 
-## 1. 发布前门禁（二十三条，全绿才算候选）
+## 1. 发布前门禁（二十四条，全绿才算候选）
 
 在仓库根执行，全部要求 **PowerShell 7（pwsh）**、离线、不读凭据。
 
@@ -33,7 +33,7 @@
 与本节命令块——CI 加了闸门而这里没列、或这里列了而 CI 没跑，都判红并点名。所以清单不会悄悄落后于 CI
 （2026-12-05 实测：CI 已跑 16 道，本节只列 11 条，漏 6 道；同轮补齐并把这条对拍做成闸门）。
 
-CI 跑的二十一道（本机同样要跑）：
+CI 跑的二十二道（本机同样要跑）：
 
 ```powershell
 # 契约与 provider
@@ -48,6 +48,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1
 pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1
 pwsh -NoProfile -File tests/verify-writeback-plan.ps1
 pwsh -NoProfile -File tests/verify-doc-gate-claims.ps1
+pwsh -NoProfile -File tests/verify-doc-commands.ps1
 pwsh -NoProfile -File tests/verify-interval-zero-claims.ps1
 pwsh -NoProfile -File tests/verify-scan-scope-selfproof.ps1
 pwsh -NoProfile -File tests/verify-gate-claim-counts.ps1
@@ -114,6 +115,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-disabled-scheduling.ps1` | `summary pass=32 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
 | `verify-writeback-plan.ps1` | `summary pass=51 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-gate-claims.ps1` | `summary pass=20 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-doc-commands.ps1` | `summary pass=10 fail=0` + `RESULT: PASS` | `fail>0`（文档里的命令示例用了脚本 `param()` 不接受的参数即红，点名 `file:line`） |
 | `verify-interval-zero-claims.ps1` | `summary pass=38 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-scan-scope-selfproof.ps1` | `summary pass=19 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass32 / writeback-plan=pass51 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
@@ -121,7 +123,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
 | `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
-| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 77，干净安装即 `checked=77 ok=77`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
+| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 78，干净安装即 `checked=78 ok=78`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
 | `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-ci-gate-parity.ps1` | `summary pass=12 fail=0` + `RESULT: PASS` | `fail>0`（CI 与本清单不同源即红，并点名差哪一道） |
 | `verify-release-readiness.ps1` | `summary pass=18 skip=0 fail=0` + `RESULT: PASS`（CI 浅克隆下 C 组一条 SKIP → `pass=17 skip=1 fail=0`） | `fail>0`（版本 / 受控文件数 / 归档记录 / §6 tag 名任一处口径打架即红） |
@@ -227,6 +229,7 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 2026-12-17 | 0.3.0 | `0bc3fa8` | 73（+`SHA256SUMS.txt` = 74 条目） | `_releases\patrol-scaffold-0.3.0-0bc3fa8\`（已另存持久副本） | 385153 | `d9acc126` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `b2d9a39` | 74（+`SHA256SUMS.txt` = 75 条目） | `_releases\patrol-scaffold-0.3.0-b2d9a39\`（已另存持久副本） | 389375 | `372239a3` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `dfcb761` | 77（+`SHA256SUMS.txt` = 78 条目） | `_releases\patrol-scaffold-0.3.0-dfcb761\`（已另存持久副本） | 417256 | `b1002975` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-19 | 0.3.0 | `2bb6746` | 77（+本轮新增 `tests/verify-doc-commands.ps1` = 78；+`SHA256SUMS.txt` = 79 条目） | `_releases\patrol-scaffold-0.3.0-2bb6746\`（已另存持久副本） | 432722 | `834facd0` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
@@ -326,6 +329,31 @@ sidecar _releases\patrol-scaffold-0.3.0-dfcb761\patrol-scaffold-0.3.0.zip.sha256
 打包时 git status --short：<clean>；sourced 77/77 受控文件取自 HEAD blob
 ```
 
+**0.3.0 第九次候选（2026-12-19，base commit `2bb6746`）**：本仓新增了 `tests/verify-doc-commands.ps1`
+（文档命令示例 ↔ 脚本 `param()` 的逐参数对拍闸门：文档写了脚本不支持的参数即判红，防「`-Adapter` 那类静默坑」回潮），
+另修了 `docs/adapting-a-provider.md` 的切源命令（`-Adapter` 根本不是 `scripts/patrol-loop.ps1` 的参数，
+正确写法是环境变量 `PATROL_ADAPTER`）与两份待拍板提案里的陈旧断言数。受控文件从 77 变 78——
+**但本轮新增的 `tests/verify-doc-commands.ps1` 尚未提交**（本轮明确禁止 commit / push / tag），
+所以归档是「base commit `2bb6746` 的 77 个受控文件 + 1 个新增文件」：
+13 项 verify 全 `ok`，归档含 **78 个受控文件**（77 个取自 HEAD blob + 1 个取自工作区）
++ `SHA256SUMS.txt` = **79 个条目**；并**另存到持久目录** `_releases\patrol-scaffold-0.3.0-2bb6746\`
+（Obsidian Vault 的 `当前项目\_releases\`）；同机连跑两次 sha256 相同。第八次候选可由 base commit `dfcb761` 复现。
+
+```
+sha256  834facd0773d5e27e3cc139dddb22e08de283f02ff793b5d39b970267e9664be
+sidecar _releases\patrol-scaffold-0.3.0-2bb6746\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：M .github/workflows/verify.yml / M docs/adapting-a-provider.md / M docs/multi-provider-assembly-proposal.md /
+  M docs/parked-writeback-plan-a-checklist.md / M docs/releasing.md / M tests/verify-item-parity-e2e.ps1 /
+  ?? tests/verify-doc-commands.ps1
+sourced 77/77 受控文件取自 HEAD blob（工作区未提交改动一律不进发布物）+ 1 个新增文件取自工作区
+```
+
+> **下一轮接手时**：本候选的 base commit `2bb6746` 不含新增的 `tests/verify-doc-commands.ps1`，
+> 所以 §2.3 表里那一行的「文件数」列写的是 **base commit 那棵树的 77**（`+本轮新增 … = 78`）——
+> §1.1 / §3.1 的「受控文件数」写的是 **78**（= `git ls-files` 77 + 本轮新增 1），两处口径不同是有意的：
+> 前者对拍「base commit 的树」，后者对拍「本轮发布物」。提交之后按新 HEAD 重打一次归档，
+> 并把 §2.3 的 base commit 与两处受控文件数一并更新（HEAD 一动 sha256 就变）。
+
 0.2.0 那次 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `archive-clean` / `archive-version` /
 `user-changes-out` / `artifact-secrets`（`pass=8 fail=0 skip=2 hits=0`）。
@@ -387,7 +415,7 @@ pwsh -NoProfile -File <repo>\scripts\sync-install.ps1 -InstalledPath $skillDir  
 pwsh -NoProfile -File <repo>\tests\verify-install-sync.ps1
 ```
 
-- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 77；
+- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 78；
   少装一个文件会变成 `missing` 并 `fail=1`）。`ok` 只数**受控文件**里没被点名的个数，清单外多出的
   `extra` 不计入——所以装了本地扩展时 `ok` 仍等于 `checked`，不会出现负数。`N` 随 HEAD 增长，**别把它当常量背**——对不上就先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`exit 1`**：有漂移，逐条 `[FAIL] <kind> <path>` 点名。`kind` 只有六种：`missing`（缺文件）、
@@ -530,7 +558,7 @@ git push origin v0.3.0
 
 **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。
 所以发布要成对做：先定 tag 指向哪个 commit，再按那个 commit 重打一次归档，两边 sha256 才对得上。
-本轮实测（base `f3b5b19`）的归档已另存 `_releases\patrol-scaffold-0.3.0-f3b5b19\`，sha256 见 §2.3；
+本轮实测（base `2bb6746`）的归档已另存 `_releases\patrol-scaffold-0.3.0-2bb6746\`，sha256 见 §2.3；
 若 tag 指向别的 commit，就按那个 commit 重打并补一行 §2.3，别拿别的 commit 的 sha256 去认。
 
 tag 名带 `v`、`VERSION` 不带 `v`，两者只差前缀，不要互相覆盖。

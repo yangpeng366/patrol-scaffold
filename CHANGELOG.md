@@ -16,9 +16,28 @@
   按原始 `intervalMin` 自判，跨仓动态对拍由每行一条 DIFF 转绿（`summary items=10 fields-per-item=21 diffs=0`）。
   三态只贴标签，不改调度口径（`stopped` 与 `unset` 同样不进 due）。
 
+- **`tests/verify-doc-commands.ps1`：把「文档里的命令示例」与「脚本 `param()` 真正接受的参数」钉成同源
+  （10 条断言，离线、只读、零凭据零网络）。** 受控文件集（`git ls-files`）里每一处
+  `pwsh … -File <脚本>.ps1` 用到的参数名，都必须 ⊆ 该脚本 `param()` 的参数名，不成立即判红并点名
+  `file:line`；自带坏样本自证（错写法必红 / 正确写法必绿 / 反例标记才豁免）。防的是 2026-12-19
+  实测的静默坑：文档教 `-Adapter`，而 `scripts/patrol-loop.ps1` 既没有这个参数也没有 `[CmdletBinding()]`,
+  未知参数被静默忽略 → 命令照跑不误、exit 0，provider 却没换。已接进 `.github/workflows/verify.yml`
+  与 `docs/releasing.md` §1 / §1.1。
+
 ### Changed
 
 - `tests/verify-disabled-scheduling.ps1` 增 19 条日程三态断言与第 4 个变异自证（13 → 32 条断言）。
+
+### Fixed
+
+- `docs/adapting-a-provider.md` 的切源命令改正为环境变量写法：`scripts/patrol-loop.ps1` 没有 `-Adapter`
+  参数（`param()` 里没有，脚本也没有 `[CmdletBinding()]`，未知参数静默落进 `$args` 被忽略），
+  正确写法是 `$env:PATROL_ADAPTER='<name>'` 后再跑 `pwsh -File scripts/patrol-loop.ps1 …`。
+  同类的无效参数示例一并更正：`docs/multi-provider-assembly-proposal.md` §1.2、
+  `tests/verify-item-parity-e2e.ps1` 头部（`-Verbose` 在没有 `[CmdletBinding()]` 的脚本上同样被静默忽略）。
+- 两份待拍板提案里的陈旧断言数按实测改对：`docs/multi-provider-assembly-proposal.md`（13 → 32 条断言）、
+  `docs/parked-writeback-plan-a-checklist.md`（13 → 32 条、writeback-plan 63 → 51 条、
+  跨仓动态对拍 `items=7 fields-per-item=20` → `items=10 fields-per-item=21`）。
 
 ## [0.3.0] - 2026-11-30
 

@@ -29,7 +29,10 @@
 
 - 描述文件 `adapters/<name>.adapter.json`（11 键 + optional）：provider 名、module、args、itemsPath、fieldMap
 - 模块契约三个函数：`Get-PatrolItems` / `Save-PatrolItems` / `Resolve-ItemName`（返回与 `schemas/item.schema.json` 同形的 item）
-- 跑法：`pwsh -File scripts/patrol-loop.ps1 -Adapter <name> -TasksFile <file> -Once -DryRun`，JSON 走 stdout
+- 跑法：切 provider 靠**环境变量** `$env:PATROL_ADAPTER='<name>'`，再 `pwsh -File scripts/patrol-loop.ps1 -TasksFile <file> -Once -DryRun`，JSON 走 stdout
+  - ⚠️ **本脚本没有 `-Adapter` 参数**：它的 `param()` 里没有这一项，脚本也没有 `[CmdletBinding()]`，
+    于是未知参数会**静默落进 `$args` 被忽略**——照 `-Adapter <name>` 跑不报错、exit 0，但 provider 不会换，仍是默认的 `local-json`。
+    实测证据与背景见 `docs/multi-provider-assembly-proposal.md` §1.2；防回潮的门禁是 `tests/verify-doc-commands.ps1`。
 - 离线自测：`pwsh -File tests/verify-<name>-adapter.ps1`（无凭据、无网络，CI 真跑）
 - 判断下一步做什么：提示词 `prompts/decide-next-action.md`，回答交给 `scripts/decide-next-action.ps1` 解析
 
