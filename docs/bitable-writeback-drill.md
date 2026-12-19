@@ -75,11 +75,10 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 `
 **这句字样本身就是判据**——它变了就说明 preview-first 被动过。
 
 > ⚠️ **人工必须逐行剔掉停跑行**：digest 里含**全部**行（不只是本轮 due 的行），所以 `intervalMin=0`
-> 的停跑行也会被列成 `apply`。写回层目前分不清「停跑」与「源本来就没有间隔列」——归一后两者的
-> `intervalMin` 都是 0（见 `docs/adapting-a-provider.md` 的归一规则），所以这层没法自己判断。
-> **在写回层补上判定之前，停跑行一律不要批**（它们没有本轮进展可写）。要根治得让 item 契约显式带
-> 「停跑」标记，那是跨仓同源的契约改动（`verify-item-contract-parity` / `verify-item-parity-e2e` 守着），
-> 不能顺手改。
+> 的停跑行也会被列成 `apply`。根因是写回层**没看** `intervalMin`（不是没法判：按停跑语义 0 / 空 / 缺列 /
+> 负数同为停跑——`patrol-schedule.ps1::ConvertTo-PatrolInterval` 的谓词就在那儿，复用即可）；
+> 修复方案见 `docs/parked-writeback-proposal.md`（提案，待拍板）。
+> **在写回层补上判定之前，停跑行一律不要批**（它们没有本轮进展可写）。
 
 ### 第 3 步：存原值快照（**先存再写**，回滚靠它）
 

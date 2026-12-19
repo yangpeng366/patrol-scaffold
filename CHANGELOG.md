@@ -61,8 +61,12 @@
   `base:record:update`，不申请 create/delete，不用 app secret / tenant token）、六步演练每步的命令与判据、回滚靠落笔前
   存的原值快照（**账本不是回滚**，它只记写成功过什么）、幂等与重试口径，外加一张「已实测 / 未实测」表——第 4、5 步
   （真表落笔与读回）**至今未实测**，首次演练后回填。文中同时记下一个实测挖出的坑：**digest 含全部行，停跑行
-  （`intervalMin=0`）也会被写回层列成 `apply`**，而写回层分不清「停跑」与「源本来就没有间隔列」（归一后都是 0），故人工必须
-  逐行剔除停跑行；要根治得让 item 契约显式带「停跑」标记（跨仓同源契约改动，不能顺手改）。
+  （`intervalMin=0`）也会被写回层列成 `apply`**（根因：写回层没看 `intervalMin`，不是没法判——0 / 空 / 缺列 / 负数同为停跑），
+  故人工必须逐行剔除停跑行；根治提案见 `docs/parked-writeback-proposal.md`。
+- **`docs/parked-writeback-proposal.md`：把「停跑行不该被写回」写成待拍板提案。** 写回层 `New-WritebackPlan`
+  全程没看 `intervalMin` → 停跑行也走到 `status='apply'`。提案给了三个方案（推荐 A：在 `New-WritebackPlan` 里
+  复用调度层 `ConvertTo-PatrolInterval` 的停跑谓词 → 新状态 `parked`，**不动 item 契约**）、方案 A 的落地清单、
+  契约代价 / 跨仓同源影响、迁移与回退，以及三件待拍板的小事（方案选择 / 状态名 / 缺 `intervalMin` 的口径）。
 - **CI 补跑三道此前漏掉的闸门**：`verify-provider-isolation`（发布清单里列着、CI 并不跑，provider 同名函数遮蔽回归无人守）、
   `verify-install-sync`（随仓发布的 `sync-install.ps1` 是会写文件、方向写错不可逆的工具，此前没有行为闸门在 CI 里钉住）、
   以及本轮新增的清单同源闸门。- **`scripts/sync-install.ps1` + `tests/verify-install-sync.ps1`：装/升安装的「按 HEAD 字节同步」。**
