@@ -1,7 +1,29 @@
 # 提案：让 preview 档也校验「`-Target` 与真实目标一致」
 
-> **状态：待拍板（owner 决策）。** 本文只写「要做什么、要拍什么」，**一行生产码都没动**。
-> 落笔那半已经落地（见 §1），这一半是 preview 口的缺口。
+> **状态：已拍板（方案 A），并已照单施工**（2026-12-20）。本文转为**决策记录**：
+> §1–§5 是拍板前写下的事实陈述与方案比选（原文保留，只作决策依据），§6 的落地清单**已全部完成**——
+> 真实状态见下方「落地实况」。
+>
+> ### 落地实况（2026-12-20 回填）
+>
+> | # | 落地项 | 位置 | 状态 |
+> |---|---|---|---|
+> | 1 | 装配层只读能力槽 `Sync-PatrolProviderTargetIdentity`（描述文件没声明该槽 → 返回 `$null`，与「能力说不行」分得开） | `scripts/patrol-provider.ps1:261` | 已落地 |
+> | 2 | 描述文件声明 `optional.targetIdentity` | `adapters/bitable.adapter.json:20` | 已落地 |
+> | 3 | provider 实现 `Get-BitableTargetIdentity`：读**同一份**本地配置回报 `{ baseToken, tableId, target }`，零网络、零远端写入 | `scripts/BitAbleAdapter.ps1:270` | 已落地 |
+> | 4 | 写回层三态校验 `Test-WritebackTargetIdentity`（match / mismatch / unknown），**出计划前**调用 | `scripts/patrol-writeback.ps1:118`、`:460` | 已落地 |
+> | 5 | 离线门禁 §12：三态各一条断言（12a / 12b / 12c）+ 一条变异自证（摘掉 mismatch 分支必红） | `tests/verify-writeback-plan.ps1:652` | 已落地（该闸门 66 → 70 条断言） |
+> | 6 | 契约补丁：`optional.targetIdentity` 进填表模板与「面向 Agent 的接入」面 | `references/adapter-spec.md:143`、`docs/adapting-a-provider.md:33` | 已落地 |
+>
+> **真环境 preview A/B 实测**（演练表 `tblQPhdJ4oTCYFe2`，preview 档，零写入）：
+>
+> | 场景 | 结果 |
+> |---|---|
+> | 错 `-Target` | `exit 2`、**不出计划**、账本文件**未创建**（错配是「参数给错了」，属用法错误） |
+> | 对的 `-Target` | `exit 0`，输出 `[target] 已核对：<base>/<table>` |
+>
+> 降级口径不变：provider 没声明该槽、或环境里读不到配置 → 判 `unknown`，打 NOTICE 放行
+> （保住离线与无凭据环境）；错配判 `mismatch` → `exit 2`，一条远端命令都不发。
 >
 > 对齐仓库既有提案体例：`docs/parked-writeback-proposal.md`（停跑行归 `parked`）、
 > `docs/multi-provider-assembly-proposal.md`（一轮装配多个 provider）——同样是「先摆事实、再给方案、
@@ -102,19 +124,19 @@ AGENTS.md §5 第 1 条：核心四件（`scripts/patrol-provider.ps1` / `script
 3. **范围**：只给 bitable 装这一个槽（最小面），还是要求所有 provider 都实现（统一面）。
    我的建议：先只给 bitable，槽本身是通用的、以后再一家一家补。
 
-## 6. 若通过（方案 A）的落地清单
+## 6. 方案 A 的落地清单（**已照单施工**）
 
-| # | 文件 | 改动 | 备注 |
-|---|---|---|---|
-| 1 | `references/adapter-spec.md` | 11 节模板加「目标身份（可选）」一节 | 契约先补 |
-| 2 | `docs/adapting-a-provider.md` §0.1 | 列出新槽与它的语义 | 下游 agent 的接入面 |
-| 3 | `scripts/patrol-provider.ps1` | 新增 `Sync-PatrolProviderTargetIdentity` | **核心四件**——按 §5 需「先补契约」的例外条款走 |
-| 4 | `adapters/bitable.adapter.json` | `optional.targetIdentity` 槽 | |
-| 5 | `scripts/BitAbleAdapter.ps1` | 新增 `Get-BitableTargetIdentity` | 与 `Sync-BitableRoundResult` 读同一份配置 |
-| 6 | `scripts/patrol-writeback.ps1` | preview 档比对 + 三态处理 | |
-| 7 | `tests/verify-writeback-plan.ps1` | 新增 §12：一致 / 不一致 / 不可得 三态各一条断言 + 变异自证 | 离线、零凭据、零网络 |
-| 8 | `tests/verify-adapter-spec.ps1` | 若 spec 需要显式列新槽，补一条断言 | |
-| 9 | `AGENTS.md` / `SKILL.md` / `README.md` / `docs/releasing.md` | 口径同步 + 断言数对拍 | 对拍是硬门禁，数字必须准 |
+| # | 文件 | 改动 | 备注 | 状态 |
+|---|---|---|---|---|
+| 1 | `references/adapter-spec.md` | 11 节模板加「目标身份（可选）」一节 | 契约先补 | 已落地（`references/adapter-spec.md:143`） |
+| 2 | `docs/adapting-a-provider.md` §0.1 | 列出新槽与它的语义 | 下游 agent 的接入面 | 已落地（`docs/adapting-a-provider.md:33`） |
+| 3 | `scripts/patrol-provider.ps1` | 新增 `Sync-PatrolProviderTargetIdentity` | **核心四件**——按 §5 需「先补契约」的例外条款走 | 已落地（`scripts/patrol-provider.ps1:261`） |
+| 4 | `adapters/bitable.adapter.json` | `optional.targetIdentity` 槽 | | 已落地（`adapters/bitable.adapter.json:20`） |
+| 5 | `scripts/BitAbleAdapter.ps1` | 新增 `Get-BitableTargetIdentity` | 与 `Sync-BitableRoundResult` 读同一份配置 | 已落地（`scripts/BitAbleAdapter.ps1:270`） |
+| 6 | `scripts/patrol-writeback.ps1` | preview 档比对 + 三态处理 | | 已落地（`scripts/patrol-writeback.ps1:118`、`:460`） |
+| 7 | `tests/verify-writeback-plan.ps1` | 新增 §12：一致 / 不一致 / 不可得 三态各一条断言 + 变异自证 | 离线、零凭据、零网络 | 已落地（`tests/verify-writeback-plan.ps1:652`） |
+| 8 | `tests/verify-adapter-spec.ps1` | 若 spec 需要显式列新槽，补一条断言 | | **无需新增断言**——`optional` 槽由既有通用规则覆盖（缺 `optional` 只 WARN、未知顶层键 FAIL、`args` 键名 ⊆ 函数具名参数，见 E-ARGNAME） |
+| 9 | `AGENTS.md` / `SKILL.md` / `README.md` / `docs/releasing.md` | 口径同步 + 断言数对拍 | 对拍是硬门禁，数字必须准 | 已落地（`AGENTS.md` §6 写了目标自检三态；`SKILL.md` 回写层条目写了 §12 三态；`README.md` provider 边界一节与本文档；`docs/releasing.md` §1.1 记着该闸门的实测期望输出。断言数对拍由 `tests/verify-gate-claim-counts.ps1` 守着） |
 
 **灰度**：preview 档的 `exit 2` 只在「provider 声明了目标身份 + 读到了配置 + 与 `-Target` 不一致」时触发；
 其余一律照旧。

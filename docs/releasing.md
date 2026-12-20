@@ -231,7 +231,7 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 2026-12-19 | 0.3.0 | `b2d9a39` | 74（+`SHA256SUMS.txt` = 75 条目） | `_releases\patrol-scaffold-0.3.0-b2d9a39\`（已另存持久副本） | 389375 | `372239a3` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `dfcb761` | 77（+`SHA256SUMS.txt` = 78 条目） | `_releases\patrol-scaffold-0.3.0-dfcb761\`（已另存持久副本） | 417256 | `b1002975` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `2bb6746` | 77（+本轮新增 `tests/verify-doc-commands.ps1` = 78；+`SHA256SUMS.txt` = 79 条目） | `_releases\patrol-scaffold-0.3.0-2bb6746\`（已另存持久副本） | 432722 | `834facd0` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
-| 2026-12-20 | 0.3.0 | `e8d0983` | 81（+`SHA256SUMS.txt` = 82 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip`（未另存持久目录） | 478164 | `07215cd1` | 同机连跑两次 sha256 相同 | `PASS`（12/12 verify ok） |
+| 2026-12-20 | 0.3.0 | `e8d0983` | 81（+`SHA256SUMS.txt` = 82 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip`（未另存持久目录） | 478164 | `07215cd1` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
@@ -353,7 +353,7 @@ sourced 77/77 受控文件取自 HEAD blob（工作区未提交改动一律不�
 **0.3.0 第十次候选（2026-12-20，base commit `e8d0983`）**：本仓补上写回层的两道目标闸门
 （`-Target` 必填 + provider 落笔时与真实目标逐字比对；preview 档也核对真实目标），新增三份文档
 （真表演练记录、preview 校验提案、跨仓写回口径对照），受控文件从 78 变 81，所以按新 HEAD 重打一次——
-12 项 verify 全 `ok`，归档落在 `%TEMP%\patrol-scaffold-release\`（**未另存持久目录**）；
+13 项 verify 全 `ok`，归档落在 `%TEMP%\patrol-scaffold-release\`（**未另存持久目录**）；
 第九次候选可由 base commit `2bb6746` 复现，第十次候选可由 base commit `e8d0983` 复现。
 
 ```

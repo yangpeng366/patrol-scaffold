@@ -17,7 +17,7 @@
 | 写回四列映射 | **四列全部实证**：当前阶段 / 外部成就（行①）、下一步（行⑤单字段探针）、codex_thread_id（行②） |
 | 其余列 | 全 19 列逐列对照：**非写回列改动 0 列** |
 | 第 6 步幂等重放 | `apply=0 replay=3`，账本 `entries 3 -> 3`（不重复记账），**表 rev 7 -> 7 未变**（= 没有第二次远端写） |
-| 踩到的坑 | 8 条，见 §5；其中 3 条会直接打到真表（select 自动新增选项 / 「下一步」列主路径够不着 / `-Target` 不校验） |
+| 踩到的坑 | 8 条，见 §5；其中 3 条会直接打到真表（select 自动新增选项 / 「下一步」列主路径够不着 / `-Target` 不校验）——**`-Target` 那条当晚已修**（落笔闸门），**preview 档那一半 2026-12-20 落地**，见 §5.6 与 §6 |
 
 ### 三句话版本
 
@@ -26,6 +26,7 @@
    手册的②形态描述也不够准确：原行②还带 threadId；后补行⑤才是只有 nextStep 的写回字段形态，并以单字段探针验证。
 3. 真表上有两个实打实的风险：往 select 列写未知值会**自动新增选项**（演练表已被加了
    `完成(dry-run)`），以及写回层**不校验 `-Target`**——传错不报错，但幂等键会漂移。
+   （**这条当晚已修**：落笔闸门 2026-12-19 夜，preview 档校验 2026-12-20，见 §6）
 
 ## 1. 演练环境与目标（硬边界自检）
 
@@ -569,6 +570,12 @@ lark-cli base +record-upsert --as user `
 
 > **已修（2026-12-19 夜）**：手册 §3 的配置形状按真实 helper 改对（`table_ids.tasks` 为准），§4 第 2 步补上
 > 「`-Target` 是真闸门」的说明；写回层与 bitable provider 已按上文加上一致性校验（详见 §4.4 的「已修」框）。
+>
+> **已修（2026-12-20，preview 那一半）**：preview 档也拦错配了——provider 新增**只读**能力槽
+> `optional.targetIdentity`（回报 `{ baseToken, tableId, target }`，只读本地配置、零网络），
+> 写回层在**出计划前**与 `-Target` 逐字比对：不一致 `exit 2`（不出计划、账本未创建），一致则自报「已核对」，
+> 拿不到身份则 NOTICE 放行。实测结果见 §6「已实测」表；方案与落地清单见
+> `docs/writeback-target-preview-proposal.md`。
 
 ### 5.7 已知缺口：mock 与真实 helper 的目标表形状分歧 —— 配置两键不一致时离线给假绿
 
@@ -653,6 +660,9 @@ CONCLUSION same config -> offline writes tbl_TOPLEVEL_ONLY / online writes tbl_T
 
 ## 6. 已实测 / 仍未实测
 
+> 回填口径：本文记的是 2026-12-19 那轮演练。`-Target` 的**落笔**闸门在当晚已落地，**preview 档的校验**
+> 在 2026-12-20 落地（方案 A），故「已实测」表里已补上 preview 的 A/B 结果。
+
 ### 本轮已实测（真表演练表上有据）
 
 | 环节 | 证据 |
@@ -666,6 +676,7 @@ CONCLUSION same config -> offline writes tbl_TOPLEVEL_ONLY / online writes tbl_T
 | preview-first | preview 档零命令、账本未建、末尾提示语原样 |
 | 停跑行处置 | 基线 apply（含停跑行）vs 工作树 parked，A/B 各一次 |
 | **目标闸门（`-Target` 必填 + 与真实目标逐字比对）** | 2026-12-20 夜真环境 A/B：错 target 的 `-Apply` → `exit 1`、**零命令发出**、账本 0 条（文件未创建）；正确 target → `exit 0`、`[apply] ok`、账本 1 条（`writer=provider:bitable`）。演练表那一行写入的值与原值相同（`当前阶段=完成(dry-run)`），故表内容零变化 |
+| **preview 档的目标校验**（方案 A 落地后） | 2026-12-20 真环境 A/B（演练表 `tblQPhdJ4oTCYFe2`、preview 档、零写入）：错 `-Target` → `exit 2`、**不出计划**、账本文件**未创建**；对的 `-Target` → `exit 0`、输出 `[target] 已核对：<base>/<table>` |
 | lark-cli 退出码收口 | 故意用错子命令 → `LASTEXITCODE=2`，helper 的失败分支可信 |
 | **账本损坏 fail-closed** | 坏账本（18 字节非法 JSON）+ `-Apply` → `exit 2`，输出点名「账本不是合法 JSON（拒绝当空账处理）」；**零 lark-cli 调用**（用只记日志的 shim 当 `lark_cli` 计数为 0）、坏账本文件未被触碰 |
 | **幂等的另一支：换 stamp 但内容一字未改 → unchanged** | 同一份 digest 内容、stamp `20261220-020000` → `20261220-030000`：幂等键确实变了（`ffe236d13a96…` → `f81ddb613d58…`）而 `payloadSha256` 两次相同 → 判 `unchanged=1`、`apply=0`、**零 lark-cli 调用**、账本 1 → 1 |
@@ -682,7 +693,6 @@ CONCLUSION same config -> offline writes tbl_TOPLEVEL_ONLY / online writes tbl_T
 | 权限边界（只给 `base:record:update`、不给 create/delete） | 本机 user OAuth 现有权限更宽，建行/写回都靠它 | 用受限 scope 的 token 复跑第 4 步 |
 | `+record-delete` 缺席的实测 | 按约定**不调用** | —— |
 | 非 bitable provider 的写回（tencent-docs 等） | 本轮只测 bitable | —— |
-| preview 档的 target 校验 | **设计上不校验**：preview 档不装配 provider（零远端），校验发生在落笔那一刻 | 若要 preview 也拦，得给 provider 加一个只读「目标身份」能力（需动装配层 `patrol-provider.ps1`，属核心四件，另行拍板） |
 
 ## 7. 复现清单（照抄即可）
 

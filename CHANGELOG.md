@@ -55,14 +55,16 @@
   ② 人工写回路径（CLI report）不检查停跑三态（自动轮次一致）；③ 幂等键不含 provider / tableId，换表不隔离；
   ④ **两仓 `schemas/item.schema.json` 的 `intervalMin` 说明文字已经漂移**——兄弟仓写「0 = 每轮到期」，
   而两仓代码口径都是「0 = 停跑」；本仓的对拍脚本对 `description` 只 NOTE 不 FAIL，所以它能溜过去。
-  文档把四处都给了文件:行号与代码摘录，并列清要拍板的四件事。**两仓均未改。**
-- **`docs/writeback-target-preview-proposal.md`：让 preview 档也校验「`-Target` 与真实目标一致」的待拍板提案。**
-  落笔那半已落地（`-Target` 必填 + provider 落笔时逐字比对，见下方 Fixed 段）；preview 那半还开着：
-  preview 档不装配 provider（零远端），写错 target 时照样打印一份漂亮的 `[plan] apply … key=…`，
-  人要批的那一屏看不出目标错了；且 preview 与 apply 的键空间可能脱节（preview 传 A、apply 传 B →
-  两把不同的钥匙 → preview 说的「replay 不写」在 apply 时变成「apply 照写」）。提案给三个方案
-  （推荐 A：provider 增一个**只读**的「目标身份」能力槽）、把「要动核心四件」所需的契约补丁逐条列清、
-  并给出三件要拍板的事。**未动一行生产码。**
+  文档把四处都给了文件:行号与代码摘录，并列清要拍板的四件事。
+  **四件的现状已收口**（见下方 Fixed 段与 `docs/cross-repo-writeback-parity.md` 的拍板台账）：兄弟仓已补持久
+  幂等账本（重复写回已消解，重复派活仍未消解）、人工写回已守停跑三态（`--force` 逃生口），两仓 `intervalMin`
+  说明已逐字一致，preview 档已按方案 A 拦 target。
+- **`docs/writeback-target-preview-proposal.md`：让 preview 档也校验「`-Target` 与真实目标一致」——已拍板（方案 A）并照单施工。**
+  落笔那半早已落地（`-Target` 必填 + provider 落笔时逐字比对，见下方 Fixed 段）；preview 那半也已落地：
+  装配层新增只读能力槽 `optional.targetIdentity`，写回层在出计划前做三态比对——一致放行并自报「已核对」，
+  不一致 `exit 2`（不出计划、不写远端），拿不到则降级 NOTICE 放行。离线门禁 `tests/verify-writeback-plan.ps1` §12
+  有三态断言与变异自证；2026-12-20 真环境 A/B 实测（专用演练表、preview 档、零写入）：错 target → `exit 2`
+  且账本文件未创建。本文转为决策记录（拍板前的论证原文保留）。
 - item 归一层新增 `scheduleState`（日程三态 `set` / `stopped` / `unset`），与兄弟仓 dsh-patrol 的
   `src/core/schedule.ts` 同源：正数 = `set`，显式 `0` = `stopped`（有人写了「这行停跑」），
   缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）。读法只有一份，在
@@ -100,10 +102,13 @@
   ① `-Target` **必填**，缺则 `exit 2`（手册 §4 第 2 步本就写着必填，脚本此前并未强制——文档说必填、
   代码不认，是那种只有真跑才暴露的静默坑）；② provider 通道落笔时把它透传给
   `Sync-BitableRoundResult` 的 `target` 参数，由 provider 与配置里的真实目标逐字比对，不一致即停手
-  （`InvalidOperationException` → 写回层判整轮失败：零命令发出、零入账本、exit 1）。preview 档不装配
-  provider（零远端），不校验 target——校验发生在落笔那一刻。改动 `scripts/patrol-writeback.ps1`、
-  `scripts/BitAbleAdapter.ps1`、`adapters/bitable.adapter.json`；核心四件（`patrol-provider.ps1` /
-  `patrol-loop.ps1` / `adapter-contract-test.ps1` / `item.schema.json`）与兄弟仓 `dsh-patrol` 零改动。
+  （`InvalidOperationException` → 写回层判整轮失败：零命令发出、零入账本、exit 1）。**preview 档也核这一道**：
+  装配层新增只读能力槽 `optional.targetIdentity`，出计划前先比对——一致放行并自报「已核对」，
+  不一致 `exit 2`（零命令、零入账），拿不到身份则降级 NOTICE 放行（保住离线与无凭据环境）。
+  本条改动动了 `scripts/patrol-writeback.ps1`、`scripts/BitAbleAdapter.ps1`、`adapters/bitable.adapter.json`
+  与装配层 `scripts/patrol-provider.ps1`（新增 `Sync-PatrolProviderTargetIdentity`）；
+  `scripts/patrol-loop.ps1` / `scripts/adapter-contract-test.ps1` / `schemas/item.schema.json`
+  与兄弟仓 `dsh-patrol` 本条零改动。
 - **离线闸门补三处覆盖**：`tests/verify-bitable-writeback.ps1` 新增「目标表形状」与「parked 行零写入」
   两组断言（28 → 40 条），并把该文件的 UTF-8 输出编码设上（此前中文断言在代码页 936 下假红，
   实测 `summary pass=26 fail=2`）；`tests/fixtures/bitable/mock-lark-base-helpers.ps1` 的 `Get-LarkConfig`

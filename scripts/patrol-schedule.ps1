@@ -17,9 +17,11 @@
   注意 lastRun 为空是「没跑过」，仍然到期；「空 = 停跑」只针对 intervalMin。
 
   与 dsh-patrol 的差异（刻意保留）：兄弟仓 src/mapping.ts::itemIsDue 仍是
-  `item.intervalMin > 0 ? item.intervalMin : 60`，即把 0 当「最短间隔」。本仓不改兄弟仓；
-  若要把本仓的表接进 dsh 的 auto 模式，**必须先做映射**（停跑行换标记，或改 itemIsDue），
-  否则已停行会被 dsh 每 60 分钟唤醒一次。
+  与 dsh-patrol 的现状（2026-12-20 起两端口径一致）：兄弟仓 src/mapping.ts::itemIsDue 已改成
+  「日程状态非 set 一律不派发」（itemScheduleState(item) !== 'set' → false），不再把 0 当「最短间隔」。
+  两仓现在对「0 = 停跑」的说法一致；剩下的差异只在**标签粒度**：本仓归一层把 stopped 与 unset
+  一律压成 intervalMin=0（scheduleState 标签仍逐行产出，但 digest 投影里没有它），兄弟仓则分成
+  两个 reason（schedule-stopped / schedule-unset）。本仓不改兄弟仓。
 
 .NOTES
   本文件只放纯函数：无 I/O、无 $env、无全局状态，可反复 dot-source。

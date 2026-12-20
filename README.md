@@ -114,9 +114,13 @@ pwsh -File patrol-loop.ps1 -TasksFile sample-tasks.json -Once -DryRun
 > 注意 `lastRun` 的「空」不等于停跑：`lastRun` 空 = 没跑过，仍然到期。停跑只看 `intervalMin`。
 >
 > 与兄弟仓 `dsh-patrol` 的差异是**刻意保留**的：它的 `src/mapping.ts::itemIsDue` 仍是
-> `intervalMin <= 0 -> 60`（把 `0` 当「最短间隔」）。本仓按表数据约定优先；若要把本仓的表接进
-> dsh 的 auto 模式，**必须先做映射**（停跑行换标记，或改 `itemIsDue`），否则已停行会被每 60 分钟
-> 唤醒一次。本仓不改兄弟仓，门禁 `tests/verify-disabled-scheduling.ps1` 只钉本仓口径。
+> 与兄弟仓 `dsh-patrol` 的口径**已对齐**（2026-12-20 起）：它的 `src/mapping.ts::itemIsDue` 已改成
+> 「日程状态非 `set` 一律不派发」（`itemScheduleState(item) !== 'set'` → false），不再把 `0` 当
+> 「最短间隔」。两仓现在对「0 = 停跑」的说法一致，剩下的差异只在**标签粒度**：本仓归一层把
+> `stopped` 与 `unset` 一律压成 `intervalMin=0`（`scheduleState` 标签仍逐行产出，但 digest 投影里
+> 没有它），兄弟仓则分成两个 reason（`schedule-stopped` / `schedule-unset`）。逐条差异见
+> `docs/cross-repo-writeback-parity.md` 的「本仓与兄弟仓的剩余差异」。门禁
+> `tests/verify-disabled-scheduling.ps1` 只钉本仓口径。
 
 **日程三态（`scheduleState`）**：归一层给每行贴一个标签——正数 = `set`（在跑）、显式 `0` = `stopped`
 （有人写了「这行停跑」）、缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）。取值事实源在兄弟仓
@@ -346,10 +350,19 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - `docs/multi-provider-assembly-proposal.md` — **提案（待拍板）**：一轮装配多个 provider——现状核实结论是「**装配层已经支持同进程装多家**」（`Install-PatrolProviderFunctions` 每次调用前按 provider 复位同名契约函数），真缺口在**轮次层没有行级 provider 归属**：digest 行不带 provider、运行态键只有 id、两份 digest 手工合并会把 A 源的行写进 B 源的表；三个方案（推荐 A：轮次层引入行级归属，装配层与 item 契约零改动）、落地清单、跨仓同源影响、迁移与回退
 - `docs/cross-repo-writeback-parity.md` — **跨仓写回口径对照**：本仓与兄弟仓 `dsh-patrol` 的写回语义逐项对照。结论：
   本仓刚修的那个洞（幂等键与真实目标脱节）在兄弟仓**不存在**（它的 `writeBack` 契约里没有 target，读写共用同一份 options）；
-  但翻出三处差异——兄弟仓写回**无持久幂等账本**（去重靠进程内 Map，重启即清空）、人工写回不守停跑三态、幂等键不含 provider/tableId；
-  外加**两仓 schema 的 `intervalMin` 说明文字已漂移**（兄弟仓写「0 = 每轮到期」，而两仓代码口径都是「0 = 停跑」）。两仓均未改，附待拍板清单
-- `docs/writeback-target-preview-proposal.md` — **提案（待拍板）**：让 preview 档也校验「`-Target` 与真实目标一致」——落笔那半已落地（`-Target` 必填 + provider 落笔时逐字比对，不一致即停手），preview 那半还开着（写错 target 时 preview 照样打印一份漂亮的 `[plan] apply … key=…`，人要批的那一屏看不出目标错了；且 preview 与 apply 的键空间可能脱节）；三个方案（推荐 A：provider 增一个**只读**的「目标身份」能力槽）、「要动核心四件」所需的契约补丁逐条列清、三件要拍板的事；**一行生产码都没动**
-- 上面四份里，`docs/multi-provider-assembly-proposal.md` 仍是**待拍板提案**：只写清「要做什么、要拍什么」，**一行生产码都没动**——拍板后才按落地清单实施；而 `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md` 已**拍板（A）并照单施工**：生产码只动了 `scripts/patrol-writeback.ps1` 一个文件，item 契约与兄弟仓 `dsh-patrol` 零改动。
+  四件待拍板事项的现状：**① 幂等账本——部分已决**，兄弟仓已补持久账本（`src/core/writeback-ledger.ts`，append-only JSONL，判重键含 `kind|baseToken|tableId|itemId`），
+  **重复写回已消解**，但**重复派活仍未消解**（引擎内 `dispositions` 仍是进程内 Map，重启即清空），人工写回路径也不查账本、不记账；
+  **② 人工写回守停跑三态——部分已决**，兄弟仓已守（默认拒写 exit 2 + `--force` 逃生口），本仓半落地（停跑行归 `parked`，但按二值处理，不分 `stopped` / `unset`）；
+  **③ 两仓 schema 的 `intervalMin` 说明文字已不再漂移**（兄弟仓 commit `d1653fc` 已改成与本仓逐字一致，跨仓对拍把这一条从注释面提到约束面，不同即 FAIL）；
+  **④ preview 档校验 `-Target` 已落地**（见下一条）。文档另附「本仓与兄弟仓的剩余差异」一节，如实写明未消解的部分
+- `docs/writeback-target-preview-proposal.md` — **已拍板（A）并照单施工**：让 preview 档也校验「`-Target` 与真实目标一致」——落笔那半早已落地（`-Target` 必填 + provider 落笔时逐字比对，不一致即停手）；
+  preview 那半也已落地：provider 新增**只读**能力槽 `optional.targetIdentity`（回报 `{baseToken, tableId, target}`，只读本地配置、零网络），
+  写回层在出计划前做三态比对——一致放行并自报「已核对」，不一致 `exit 2`（不出计划、不写远端），拿不到则 NOTICE 放行；
+  离线门禁 `tests/verify-writeback-plan.ps1` §12 有三态断言与变异自证，真环境 preview A/B 实测：错 target → `exit 2` 且账本未创建，对的 target → `exit 0` 且打印「已核对」。文档转为决策记录（§1–§5 保留拍板前的论证原文）
+- 上面四份里：`docs/multi-provider-assembly-proposal.md` 仍是**待拍板提案**：只写清「要做什么、要拍什么」，**一行生产码都没动**——拍板后才按落地清单实施；
+  `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md` 已**拍板（A）并照单施工**：生产码只动了 `scripts/patrol-writeback.ps1` 一个文件，item 契约与兄弟仓 `dsh-patrol` 零改动；
+  `docs/writeback-target-preview-proposal.md` 也已**拍板（A）并照单施工**（生产码动了装配层、bitable 适配器、描述文件与写回层四处，item 契约零改动）；
+  `docs/cross-repo-writeback-parity.md` 是**对照记录**：四件事里两件已决、两件部分已决，未消解的部分如实列在文里。
 - `tests/verify-release-readiness.ps1` — 发布前置闸门（18 条断言）：`VERSION` / `CHANGELOG` 版本节 / `SKILL.md` 的 `Version:` 行三处一致；索引里的受控文件数 == §1.1 的 install-drift 行 == §3.1 的 PASS 判定行；§2.3 最新候选行的文件数 / base commit / sha256 前 8 位自洽；§6 打的 tag 名 == `v` + VERSION。七段自证：副本原样必绿，版本行改错 / 版本改成 CHANGELOG 没有的节 / 两处受控文件数改错 / 说明块 sha256 改坏 / §6 tag 名改错——六种改法必须判红；CI 浅克隆下「base commit 那棵树的文件数」一条 SKIP 不判红
 - `docs/adapting-a-provider.md` — **加一个数据源要动多少东西**：本次 command 适配的实测账（核心 0 行）、8 步最小清单、常见坑、何时只加 adapter / 何时动核心、**§8 支持边界与 SKIP 判据**
 - `docs/tencent-docs-adapter.md` — tencent-docs 的 11 节适配器规格与落地待办
