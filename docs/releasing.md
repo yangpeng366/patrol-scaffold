@@ -611,8 +611,8 @@ git push origin v0.3.0
 
 **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。
 所以发布要成对做：先定 tag 指向哪个 commit，再按那个 commit 重打一次归档，两边 sha256 才对得上。
-该次候选（base `2bb6746`）的归档已另存 `_releases\patrol-scaffold-0.3.0-2bb6746\`，sha256 见 §2.3；
-若 tag 指向别的 commit，就按那个 commit 重打并补一行 §2.3，别拿别的 commit 的 sha256 去认。
+**v0.3.0 的 tag 已打在 `2831fcb` 上（2026-12-20）**——按它重打的归档另存 `_releases\patrol-scaffold-0.3.0-2831fcb\`，
+sha256 见 §2.3 第十一次候选行（`10123df7…`）；若 tag 改指别的 commit，就按那个 commit 重打并补一行 §2.3。
 
 tag 名带 `v`、`VERSION` 不带 `v`，两者只差前缀，不要互相覆盖。
 
