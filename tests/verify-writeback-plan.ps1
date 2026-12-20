@@ -36,6 +36,9 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding 
 
 $script:Pass = 0
 $script:Fail = 0
+# 变异自证段的独立计数：自证 PASS 不并入 summary pass=N（否则对拍数字会随自证条数漂）
+$script:SelfPass = 0
+$script:SelfFail = 0
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $scriptPath = Join-Path $RepoRoot 'scripts\patrol-writeback.ps1'
 $writerPath = ''
@@ -81,15 +84,18 @@ function New-DigestFile {
 }
 
 function New-Row {
-    param([string]$Id, [string]$Stage, [string]$Achievement, [string]$NextStep = '')
+    # -Interval 控制行的 intervalMin；-NoInterval 让这一行**没有** intervalMin 列（缺列形态）。
+    # 默认 60 —— 停跑语义四形态（显式 0 / 空串 / 缺列 / 负数）必须显式造出来才测得到。
+    param([string]$Id, [string]$Stage, [string]$Achievement, [string]$NextStep = '', $Interval = 60, [switch]$NoInterval)
     $o = [ordered]@{
         id           = $Id
         title        = "t-$Id"
         priority     = 'P1'
-        intervalMin  = 60
+        intervalMin  = $Interval
         currentStage = $Stage
         achievement  = $Achievement
     }
+    if ($NoInterval) { $o.Remove('intervalMin') }
     if ($NextStep) { $o['nextStep'] = $NextStep }
     return [pscustomobject]$o
 }
@@ -97,6 +103,14 @@ function New-Row {
 function Get-PlanDoc {
     param([string]$Path)
     return ([System.IO.File]::ReadAllText($Path, $utf8) | ConvertFrom-Json)
+}
+
+function Get-PlanStatus {
+    # 计划文件里某一行的 status；行不存在返回空串（调用方据此判「这一行没了」）。
+    param($Doc, [string]$Id)
+    $rows = @($Doc.items | Where-Object { $_.id -eq $Id })
+    if ($rows.Count -eq 0) { return '' }
+    return [string]$rows[0].status
 }
 
 function Get-PlanKeys {
@@ -330,15 +344,15 @@ exit 0
     Assert-Case '7d) 账本 version 不认识 -> 退出码 2' ($r.ExitCode -eq 2) "exit=$($r.ExitCode)"
 
     # 7e) 用法/环境错误
-    $r = Invoke-Writeback @('-LedgerFile', $ledger)
+    $r = Invoke-Writeback @('-LedgerFile', $ledger, '-Target', 'base/table')
     Assert-Case '7e) 缺 -DigestPath -> 退出码 2' ($r.ExitCode -eq 2) "exit=$($r.ExitCode)"
-    $r = Invoke-Writeback @('-DigestPath', (Join-Path $root 'nope.json'), '-LedgerFile', $ledger)
+    $r = Invoke-Writeback @('-DigestPath', (Join-Path $root 'nope.json'), '-LedgerFile', $ledger, '-Target', 'base/table')
     Assert-Case '7e) digest 不存在 -> 退出码 2' ($r.ExitCode -eq 2) "exit=$($r.ExitCode)"
     $noStamp = Join-Path $root 'digest-no-stamp.json'
     [System.IO.File]::WriteAllText($noStamp, '{"method":"bitable","items":[]}', $utf8)
-    $r = Invoke-Writeback @('-DigestPath', $noStamp, '-LedgerFile', $ledger)
+    $r = Invoke-Writeback @('-DigestPath', $noStamp, '-LedgerFile', $ledger, '-Target', 'base/table')
     Assert-Case '7e) digest 缺 stamp -> 退出码 2' ($r.ExitCode -eq 2) "exit=$($r.ExitCode)"
-    $r = Invoke-Writeback @('-DigestPath', $digest1, '-StateFile', (Join-Path $root 'missing-state.json'), '-LedgerFile', $ledger)
+    $r = Invoke-Writeback @('-DigestPath', $digest1, '-StateFile', (Join-Path $root 'missing-state.json'), '-LedgerFile', $ledger, '-Target', 'base/table')
     Assert-Case '7e) state 缺文件按「无运行态」继续（exit 0）' ($r.ExitCode -eq 0) "exit=$($r.ExitCode)"
 
     # ---- 8) 真 provider 缺能力声明时的失败面：不能假装写成功 ----
@@ -495,6 +509,213 @@ function Sync-PatrolItemsFake {
         -not (Test-Path -LiteralPath (Join-Path $RepoRoot 'adapters\wbgate.adapter.json')) -and
         -not (Test-Path -LiteralPath (Join-Path $RepoRoot 'scripts\wbgate-adapter.ps1')))
     $env:FAKE_GATE_RECORD = ''
+
+    # ---- 10) 停跑语义：停跑行归 parked（不进 apply / 不进 pending / 不入账本）----
+    # digest 造停跑语义四形态（显式 0 / 空串 / 缺列 / 负数）+ 一行在跑（正数）。
+    # 判据与调度层同口径（scripts\patrol-schedule.ps1::ConvertTo-PatrolInterval + $null / <=0）。
+    $digestPark = Join-Path $root 'digest-park.json'
+    New-DigestFile -Path $digestPark -Stamp '20261115-160000' -Items @(
+        (New-Row -Id 'p-zero' -Stage '停跑-显式0' -Achievement '不该被写回' -Interval 0)
+        (New-Row -Id 'p-empty' -Stage '停跑-空串' -Achievement '不该被写回' -Interval '')
+        (New-Row -Id 'p-missing' -Stage '停跑-缺列' -Achievement '不该被写回' -NoInterval)
+        (New-Row -Id 'p-neg' -Stage '停跑-负数' -Achievement '不该被写回' -Interval -5)
+        (New-Row -Id 'p-run' -Stage '在跑-正数' -Achievement '本轮推进 RUN')
+    )
+    $parkLedger = Join-Path $root 'state\park-ledger.json'
+    $parkRecord = Join-Path $root 'park-record.txt'
+    $env:FAKE_WRITER_RECORD = $parkRecord
+
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', $parkLedger, '-Target', 'base/table', '-PlanFile', $plan)
+    $parkDoc = Get-PlanDoc $plan
+    Assert-Case '10) 停跑行（显式 0）-> parked' ((Get-PlanStatus $parkDoc 'p-zero') -eq 'parked') "status=$(Get-PlanStatus $parkDoc 'p-zero')"
+    Assert-Case '10) 停跑行（空串）-> parked' ((Get-PlanStatus $parkDoc 'p-empty') -eq 'parked') "status=$(Get-PlanStatus $parkDoc 'p-empty')"
+    Assert-Case '10) 停跑行（缺 intervalMin 列）-> parked' ((Get-PlanStatus $parkDoc 'p-missing') -eq 'parked') "status=$(Get-PlanStatus $parkDoc 'p-missing')"
+    Assert-Case '10) 停跑行（负数）-> parked' ((Get-PlanStatus $parkDoc 'p-neg') -eq 'parked') "status=$(Get-PlanStatus $parkDoc 'p-neg')"
+    $parkedRows = @($parkDoc.items | Where-Object { $_.status -eq 'parked' })
+    Assert-Case '10) parked 行不生成幂等键 / 不带 payload / 无字段' (
+        $parkedRows.Count -eq 4 -and
+        (@($parkedRows | Where-Object { [string]$_.idempotencyKey -ne '' })).Count -eq 0 -and
+        (@($parkedRows | Where-Object { [string]$_.payloadSha256 -ne '' })).Count -eq 0 -and
+        (@($parkedRows | Where-Object { @($_.fields).Count -ne 0 })).Count -eq 0 -and
+        (@($parkedRows | Where-Object { $null -ne $_.PSObject.Properties['payload'] })).Count -eq 0)
+    Assert-Case '10) counts 里 parked=4 / apply=1（只有在跑行进 apply）' (
+        [int]$parkDoc.counts.parked -eq 4 -and [int]$parkDoc.counts.apply -eq 1) `
+        "parked=$($parkDoc.counts.parked) apply=$($parkDoc.counts.apply)"
+    Assert-Case '10) 摘要行打印 parked=4' ($r.Text -match 'parked=4')
+
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', $parkLedger, '-Target', 'base/table', '-PlanFile', $plan, '-Apply', '-WriterScript', $writerPath)
+    $parkApplyDoc = Get-PlanDoc $plan
+    $parkLines = @()
+    if (Test-Path -LiteralPath $parkRecord) { $parkLines = @(Get-Content -LiteralPath $parkRecord) }
+    Assert-Case '10) apply 档：写手只收到在跑行（停跑行不进 pending）' (
+        $r.ExitCode -eq 0 -and $parkLines.Count -eq 1 -and $parkLines[0] -match '^p-run\s') `
+        "exit=$($r.ExitCode) lines=$($parkLines.Count)"
+    $parkLedgerDoc = [System.IO.File]::ReadAllText($parkLedger, $utf8) | ConvertFrom-Json
+    Assert-Case '10) 账本只记在跑行（停跑行不入账）' (
+        (@($parkLedgerDoc.entries)).Count -eq 1 -and
+        (@($parkLedgerDoc.entries | Where-Object { [string]$_.itemId -in @('p-zero', 'p-empty', 'p-missing', 'p-neg') })).Count -eq 0) `
+        "entries=$(@($parkLedgerDoc.entries).Count)"
+    Assert-Case '10) 正数行完全不受影响（仍 apply、仍有幂等键、仍被写）' (
+        (Get-PlanStatus $parkApplyDoc 'p-run') -eq 'apply' -and
+        ([string](@($parkApplyDoc.items | Where-Object { $_.id -eq 'p-run' })[0].idempotencyKey) -match '^[0-9a-f]{64}$') -and
+        $parkLines.Count -eq 1)
+
+    $parkBefore = @(Get-Content -LiteralPath $parkRecord).Count
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', $parkLedger, '-Target', 'base/table', '-PlanFile', $plan, '-Apply', '-WriterScript', $writerPath)
+    Assert-Case '10) 重跑同一 digest：停跑行仍是 parked、账本不增、写手不再被叫' (
+        $r.ExitCode -eq 0 -and (Get-PlanStatus (Get-PlanDoc $plan) 'p-zero') -eq 'parked' -and
+        (Get-LedgerKeys $parkLedger).Count -eq 1 -and
+        @(Get-Content -LiteralPath $parkRecord).Count -eq $parkBefore) "exit=$($r.ExitCode)"
+
+    $wbText = [System.IO.File]::ReadAllText($scriptPath, $utf8)
+    Assert-Case '10) 被测脚本的停跑判定复用 ConvertTo-PatrolInterval 且判 <=0' (
+        ($wbText -match 'ConvertTo-PatrolInterval') -and ($wbText -match '\$interval -le 0'))
+
+    # ---- 10 自证段：把被测脚本的副本改坏 -> 对应断言必须由绿变红 ----
+    # 沿用本仓既有套路（tests/verify-disabled-scheduling.ps1 的变异自证）：复制到 %TEMP% 的临时仓根、
+    # 文本替换关键行、再跑一遍，期望「对应那条断言」的条件不再成立。
+    # 自证的 PASS 不并入 summary pass=N（否则 verify-gate-claim-counts 的对拍数字会随自证条数漂）。
+    $mutRoot = Join-Path $root 'mutant-root'
+    New-Item -ItemType Directory -Force -Path (Join-Path $mutRoot 'scripts') | Out-Null
+    foreach ($dep in @('patrol-schedule.ps1', 'patrol-state.ps1')) {
+        Copy-Item -LiteralPath (Join-Path $RepoRoot (Join-Path 'scripts' $dep)) -Destination (Join-Path $mutRoot (Join-Path 'scripts' $dep))
+    }
+    function New-MutantScript {
+        param([string[]]$Replacements)
+        $text = [System.IO.File]::ReadAllText($scriptPath, $utf8)
+        for ($i = 0; $i -lt $Replacements.Count; $i += 2) {
+            $from = $Replacements[$i]
+            $to = $Replacements[$i + 1]
+            if (-not $text.Contains($from)) { throw ("变异锚点找不到（源码改形了？）：{0}" -f $from) }
+            $text = $text.Replace($from, $to)
+        }
+        $path = Join-Path $mutRoot 'scripts\patrol-writeback.ps1'
+        [System.IO.File]::WriteAllText($path, $text, $utf8)
+        return $path
+    }
+
+    $script:SelfPass = 0
+    $script:SelfFail = 0
+    function Assert-SelfRed {
+        param([string]$Name, [bool]$Red, [string]$Detail = '')
+        if ($Red) {
+            $script:SelfPass++
+            Write-Host ("[PASS] {0}{1}" -f $Name, $(if ($Detail) { "  $Detail" } else { '' }))
+        }
+        else {
+            $script:SelfFail++
+            Write-Host ("[FAIL] {0}{1}" -f $Name, $(if ($Detail) { "  $Detail" } else { '' }))
+        }
+    }
+
+    $mutPlan = Join-Path $root 'mutant-plan.json'
+
+    # 自证 A) 停跑判定失效（<=0 改成 <0）：显式 0 的行漏网 -> 断言「10) 停跑行（显式 0）-> parked」必红
+    $mutA = New-MutantScript @('($null -eq $interval) -or ($interval -le 0)', '($null -eq $interval) -or ($interval -lt 0)')
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\mut-a-ledger.json'), '-Target', 'base/table', '-PlanFile', $mutPlan) -Script $mutA
+    $statusMutA = Get-PlanStatus (Get-PlanDoc $mutPlan) 'p-zero'
+    Assert-SelfRed '自证 A) 停跑判定失效（<=0 -> <0）-> 断言「显式 0 -> parked」变红' ($statusMutA -ne 'parked') "status=$statusMutA"
+
+    # 自证 B) 缺列不再算停跑（$null -eq 改成 $null -ne）：缺列的行漏网 -> 断言「10) 停跑行（缺 intervalMin 列）-> parked」必红
+    $mutB = New-MutantScript @('($null -eq $interval) -or ($interval -le 0)', '($null -ne $interval) -and ($interval -le 0)')
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\mut-b-ledger.json'), '-Target', 'base/table', '-PlanFile', $mutPlan) -Script $mutB
+    $statusMutB = Get-PlanStatus (Get-PlanDoc $mutPlan) 'p-missing'
+    Assert-SelfRed '自证 B) 缺列不再算停跑（$null -eq -> $null -ne）-> 断言「缺 intervalMin 列 -> parked」变红' ($statusMutB -ne 'parked') "status=$statusMutB"
+
+    # 自证 C) parked 混入 pending（写手过滤放宽）：写手收到停跑行 -> 断言「10) apply 档：写手只收到在跑行」必红
+    $mutC = New-MutantScript @('$_.status -eq ''apply''', '$_.status -ne ''empty''')
+    $mutCRecord = Join-Path $root 'mutant-c-record.txt'
+    $env:FAKE_WRITER_RECORD = $mutCRecord
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\mut-c-ledger.json'), '-Target', 'base/table', '-PlanFile', $mutPlan, '-Apply', '-WriterScript', $writerPath) -Script $mutC
+    $mutCLines = @()
+    if (Test-Path -LiteralPath $mutCRecord) { $mutCLines = @(Get-Content -LiteralPath $mutCRecord) }
+    $mutCCount = @($mutCLines | Where-Object { $_ -match '^p-zero\s' }).Count
+    Assert-SelfRed '自证 C) parked 混入 pending（写手过滤放宽）-> 断言「写手只收到在跑行」变红' ($mutCCount -gt 0) "writer收到停跑行=$mutCCount"
+    $env:FAKE_WRITER_RECORD = ''
+
+    # ---- 11) -Target 必填：它是幂等键的组成部分，缺了键空间就缺一维 ----
+    # 手册（docs/bitable-writeback-drill.md §4 第 2 步）本就写着「-Target 必填」，脚本此前却没强制：
+    # 文档说必填、代码不认，是那种只有真跑才暴露的静默坑。现在缺了就 exit 2（用法错误）。
+    $r11 = Invoke-Writeback @('-DigestPath', $digest1, '-StateFile', $state, '-LedgerFile', $ledger)
+    Assert-Case '11a) 缺 -Target -> 退出码 2（用法错误）' ($r11.ExitCode -eq 2) "exit=$($r11.ExitCode)"
+    Assert-Case '11b) 缺 -Target 的理由点名 -Target' ($r11.Text -match '-Target') ''
+    $linesBefore11 = @(Get-Content -LiteralPath $record).Count
+    $r11b = Invoke-Writeback @('-DigestPath', $digest1, '-StateFile', $state, '-LedgerFile', $ledger, '-Apply', '-WriterScript', $writerPath)
+    Assert-Case '11c) apply 档缺 -Target 同样退出码 2 且写手零调用' (
+        $r11b.ExitCode -eq 2 -and @(Get-Content -LiteralPath $record).Count -eq $linesBefore11) "exit=$($r11b.ExitCode)"
+
+    # 自证 D) -Target 必填校验被摘掉：缺 -Target 不再 exit 2 -> 断言「11a) 缺 -Target -> 退出码 2」必红
+    $mutD = New-MutantScript @('if ([string]::IsNullOrWhiteSpace($Target)) {', 'if ($false) {')
+    $r11d = Invoke-Writeback @('-DigestPath', $digest1, '-StateFile', $state, '-LedgerFile', $ledger) -Script $mutD
+    Assert-SelfRed '自证 D) -Target 必填校验被摘掉 -> 断言「缺 -Target -> 退出码 2」变红' ($r11d.ExitCode -ne 2) "exit=$($r11d.ExitCode)"
+
+    # ---- 12) 目标自检（preview 档也拦）：一致 / 不一致 / 拿不到 三态 ----
+    # 临时 provider 声明只读的 targetIdentity 能力，回报一个固定的「真实目标」；
+    # 复用 §9 的临时仓根（Import-PatrolProvider 按「脚本所在仓根」找 adapters/）。
+    $identProvider = 'wbident'
+    $identCfg = Join-Path $root 'ident-cfg.json'
+    [System.IO.File]::WriteAllText($identCfg, '{"target":"ident/table"}', $utf8)
+    $identModule = Join-Path $gateRoot 'scripts\wbident-adapter.ps1'
+    $identModuleSource = @'
+#requires -Version 7
+function Get-PatrolItems {
+    param([Parameter(Mandatory)][string]$ConfigPath)
+    throw 'wbident: listItems 不该在目标自检用例里被调用'
+}
+function Save-PatrolItems {
+    param([Parameter(Mandatory)][string]$MirrorFile, $Items)
+    throw 'wbident: writeBack 不该在目标自检用例里被调用'
+}
+function Resolve-ItemName {
+    param($Item)
+    return $Item.title
+}
+function Get-GateTargetIdentity {
+    param([Parameter(Mandatory)][string]$ConfigPath)
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    $cfg = [System.IO.File]::ReadAllText($ConfigPath, $utf8) | ConvertFrom-Json
+    return [pscustomobject]@{ target = [string]$cfg.target }
+}
+'@
+    [System.IO.File]::WriteAllText($identModule, $identModuleSource, $utf8)
+    $identDoc = [ordered]@{
+        provider         = $identProvider
+        title            = '目标自检用例的临时 provider'
+        module           = 'scripts/wbident-adapter.ps1'
+        kind             = 'file'
+        needsCredentials = $false
+        needsNetwork     = $false
+        description      = 'tests/verify-writeback-plan.ps1 §12 在 %TEMP% 现造：只用于验证目标自检的三态'
+        config           = [ordered]@{ configPath = $identCfg }
+        listItems        = [ordered]@{ function = 'Get-PatrolItems'; args = [ordered]@{ ConfigPath = '${configPath}' } }
+        writeBack        = [ordered]@{ function = 'Save-PatrolItems'; args = [ordered]@{ MirrorFile = (Join-Path $root 'ident-mirror.json') } }
+        resolveName      = [ordered]@{ function = 'Resolve-ItemName'; args = [ordered]@{} }
+        optional         = [ordered]@{
+            targetIdentity = [ordered]@{ function = 'Get-GateTargetIdentity'; args = [ordered]@{ ConfigPath = '${configPath}' } }
+        }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $gateRoot 'adapters\wbident.adapter.json'), ($identDoc | ConvertTo-Json -Depth 8), $utf8)
+
+    $identDigest = Join-Path $root 'digest-ident.json'
+    New-DigestFile -Path $identDigest -Stamp '20261220-030000' -Method $identProvider -Items @(
+        (New-Row -Id 'i1' -Stage '目标一致' -Achievement '应放行')
+    )
+    $r12a = Invoke-Writeback @('-DigestPath', $identDigest, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\ident-a-ledger.json'), '-Target', 'ident/table', '-PlanFile', $plan) -Script $gateScript
+    Assert-Case '12a) 目标一致：preview 放行并自报已核对' (
+        $r12a.ExitCode -eq 0 -and $r12a.Text -match '已核对：ident/table') "exit=$($r12a.ExitCode)"
+    $r12b = Invoke-Writeback @('-DigestPath', $identDigest, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\ident-b-ledger.json'), '-Target', 'ident/WRONG', '-PlanFile', $plan) -Script $gateScript
+    Assert-Case '12b) 目标不一致：preview 档 exit 2 且不出计划' (
+        $r12b.ExitCode -eq 2 -and $r12b.Text -notmatch '\[plan\]') "exit=$($r12b.ExitCode)"
+    Assert-Case '12b) 目标不一致：理由同时点名 -Target 与真实目标' (
+        $r12b.Text -match 'ident/WRONG' -and $r12b.Text -match 'ident/table') ''
+    $r12c = Invoke-Writeback @('-DigestPath', $gateDigest, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\ident-c-ledger.json'), '-Target', 'gate/table', '-PlanFile', $plan) -Script $gateScript
+    Assert-Case '12c) provider 未声明 targetIdentity：放行但打 NOTICE（保住离线路径）' (
+        $r12c.ExitCode -eq 0 -and $r12c.Text -match '未核对') "exit=$($r12c.ExitCode)"
+
+    # 自证 E) 把 mismatch 分支摘掉 -> 断言「12b) 目标不一致 -> exit 2」必红
+    $mutE = New-MutantScript @("if (`$targetCheck.State -eq 'mismatch') {", 'if ($false) {')
+    $r12e = Invoke-Writeback @('-DigestPath', $identDigest, '-StateFile', $state, '-LedgerFile', (Join-Path $root 'state\ident-e-ledger.json'), '-Target', 'ident/WRONG', '-PlanFile', $plan) -Script $mutE
+    Assert-SelfRed '自证 E) 目标自检的 mismatch 分支被摘掉 -> 断言「12b) 目标不一致 -> exit 2」变红' ($r12e.ExitCode -ne 2) "exit=$($r12e.ExitCode)"
 }
 finally {
     Reset-WriterEnv
@@ -506,6 +727,7 @@ finally {
 }
 
 Write-Host ("summary pass={0} fail={1}" -f $script:Pass, $script:Fail)
-if ($script:Fail -gt 0) { Write-Host 'RESULT: FAIL'; exit 1 }
+Write-Host ("summary selftest pass={0} fail={1}" -f $script:SelfPass, $script:SelfFail)
+if ($script:Fail -gt 0 -or $script:SelfFail -gt 0) { Write-Host 'RESULT: FAIL'; exit 1 }
 Write-Host 'RESULT: PASS'
 exit 0

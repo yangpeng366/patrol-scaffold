@@ -5,8 +5,9 @@
   "kind": "cli",
   "needsCredentials": true,
   "needsNetwork": true,
-  "description": "用 lark-cli base --as user 读多维表格行并归一为 item；写回由 Sync-BitableRoundResult 承担，需双门：描述文件声明 optional.syncBack（装配层判）且 config.sync_back=true（模块自判）。该函数无 -SyncBack 参数，人工显式触发在 scripts/patrol-writeback.ps1 -Apply（默认 preview 零远端写入）。",
+  "description": "用 lark-cli base --as user 读多维表格行并归一为 item；写回由 Sync-BitableRoundResult 承担，需双门：描述文件声明 optional.syncBack（装配层判）且 config.sync_back=true（模块自判）。该函数无 -SyncBack 参数，人工显式触发在 scripts/patrol-writeback.ps1 -Apply（默认 preview 零远端写入）。syncBack 另收一个 target 参数（由写回层透传）：它与配置里的 base_token/table_ids.tasks 逐字比对，不一致就停手——幂等键按 target 算而落笔按配置那张表，两者脱节即等于绕过幂等保护。",
   "config": {
+    "target": "",
     "configPath": "",
     "identity": "user",
     "helpersPath": ""
@@ -15,6 +16,7 @@
   "writeBack": { "function": "Save-PatrolItems", "args": { "TasksFile": "${tasksFile}" } },
   "resolveName": { "function": "Resolve-ItemName", "args": {} },
   "optional": {
-    "syncBack": { "function": "Sync-BitableRoundResult", "args": { "BitableConfigPath": "${configPath}", "Identity": "${identity}" } }
+    "syncBack": { "function": "Sync-BitableRoundResult", "args": { "BitableConfigPath": "${configPath}", "Identity": "${identity}", "Target": "${target}" } },
+    "targetIdentity": { "function": "Get-BitableTargetIdentity", "args": { "BitableConfigPath": "${configPath}" } }
   }
 }

@@ -223,13 +223,25 @@ function Sync-BitableRoundResult {
     param(
         [Parameter(Mandatory)][string]$BitableConfigPath,
         [Parameter(Mandatory)]$Item,
-        [string]$Identity = 'user'
+        [string]$Identity = 'user',
+        [string]$Target = ''
     )
     $helperPath = Resolve-PatrolBitableHelperPath
     . $helperPath
     Initialize-LarkEnvironment
     $cfg = Get-LarkConfig -ConfigPath $BitableConfigPath
     if (-not $cfg.sync_back) { return $false }
+    # 目标一致性闸门：-Target 是幂等键的一部分，而真正写哪张表由配置决定。两者一旦脱节，
+    # 同一行换个 -Target 就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设。
+    # 所以逐字比对，不一致就停手：InvalidOperationException → 写回层判成整轮失败，
+    # 零命令发出、零入账本。
+    if ($Target) {
+        $realTarget = ('{0}/{1}' -f [string]$cfg.base_token, [string]$cfg.table_ids.tasks)
+        if ($Target -ne $realTarget) {
+            throw [System.InvalidOperationException]::new(
+                ('-Target 与配置里的真实目标不一致：-Target={0}，配置目标={1}（base_token/table_ids.tasks）。不一致即停手，不写远端。' -f $Target, $realTarget))
+        }
+    }
     $fields = [ordered]@{}
     if ($Item.currentStage) { $fields['当前阶段'] = [string]$Item.currentStage }
     if ($Item.achievement) { $fields['外部成就'] = [string]$Item.achievement }
@@ -249,7 +261,27 @@ function Sync-BitableRoundResult {
 }
 
 function Read-PatrolItems {
+
     # 兼容旧名（v1 描述符曾声明 Read-PatrolItems）；契约名以 Get-PatrolItems 为准。
     param([Parameter(Mandatory)][string]$BitableConfigPath, [string]$Identity = 'user')
     return @(Get-PatrolItems -BitableConfigPath $BitableConfigPath -Identity $Identity)
+}
+
+function Get-BitableTargetIdentity {
+    # optional.targetIdentity：只读地报出「本仓配置里那张表的真实身份」。
+    # 写回层拿它与 -Target 逐字比对（preview 档也要拦错配）——写回层自己不认厂商，
+    # 「目标是谁」由 provider 自己答；它读的是同一份配置（Get-LarkConfig），读侧与写侧不会分叉。
+    # 纯本地读，零网络、零远端写入。
+    param([Parameter(Mandatory)][string]$BitableConfigPath)
+    $helperPath = Resolve-PatrolBitableHelperPath
+    . $helperPath
+    Initialize-LarkEnvironment
+    $cfg = Get-LarkConfig -ConfigPath $BitableConfigPath
+    $baseToken = [string]$cfg.base_token
+    $tableId = [string]$cfg.table_ids.tasks
+    return [pscustomobject]@{
+        baseToken = $baseToken
+        tableId   = $tableId
+        target    = ('{0}/{1}' -f $baseToken, $tableId)
+    }
 }

@@ -13,12 +13,16 @@
         maximum / minLength / maxLength / format / items / $schema 等全部按叶子逐条比对
       - required / enum / type 按集合比较（这三处顺序无语义，重排不算漂移）
       - description / title / examples / $comment 是注释面，允许不同；
-        差异只打印为 NOTE，不计 FAIL（见下方「为什么不卡注释面」）
+        差异只打印为 NOTE，不计 FAIL（见下方「为什么不卡注释面」）；
+      - **例外**：`properties.intervalMin.description` 是契约语义（「0 到底什么意思」），
+        两仓必须逐字一致——它曾一边写「0 = 每轮到期」、一边写「0 = 停跑（不进入调度）」，
+        而两仓**代码**口径都是「0 = 停跑」，语义矛盾藏在注释里溜过了。
 
     为什么不卡注释面：
       两仓的 description 本来就该各说各话（scaffold 是契约原产地，dsh-patrol 要标注来源路径）。
       把注释也卡成逐字节相同，等于让任何一次措辞润色都变红，闸门会因为噪音被关掉，
       真正该红的约束漂移反而没人看。约束面已经覆盖「一份产出能否通过另一份的校验」。
+      —— 但**语义**不是措辞：「0 = 停跑」与「0 = 每轮到期」说的是相反的事，这种必须卡（见上面那个例外）。
 
     三态语义（与本仓其它闸门一致：SKIP 永远不是 FAIL）：
       PASS  exit 0  两侧 schema 都在，且约束面逐键相同
@@ -82,7 +86,11 @@ function Get-ConstraintLeaves {
             $childPath = if ($Path) { "$Path/$($prop.Name)" } else { "/$($prop.Name)" }
             # 注释面只认「标量键」：properties 下也可能有一个叫 description / title 的属性 schema，
             # 那是契约的一部分（它的 type 必须比对），不能当注释跳过。
-            if (($script:AnnotationKeys -contains $prop.Name) -and -not (Test-JsonObject $prop.Value)) {
+            # 例外一务：intervalMin 的说明是**契约语义**（「0 到底什么意思」），两仓必须逐字一致——
+            # 它曾一边写「0 = 每轮到期」、一边写「0 = 停跑（不进入调度）」，而两仓**代码**口径都是「0 = 停跑」，
+            # 语义矛盾藏在注释里溜过了。所以这一条从注释面提到约束面（不同即 FAIL）。
+            $isSemanticNote = ($childPath -eq '/properties/intervalMin/description')
+            if (($script:AnnotationKeys -contains $prop.Name) -and -not (Test-JsonObject $prop.Value) -and -not $isSemanticNote) {
                 $Annotations[$childPath] = Get-LeafJson $prop.Value
                 continue
             }
@@ -254,6 +262,13 @@ function Invoke-ParitySelfTest {
         New-SchemaVariant -SourcePath $LeftPath -DestinationPath $noteOnly -Mutate { param($d) $d.description = 'dsh-patrol 侧的说法：来源自 patrol-scaffold。' }
         $r = Invoke-ParityGate -LeftPath $LeftPath -RightPath $noteOnly
         Add-Assertion (($r.Status -eq 'PASS') -and (@($r.Notes).Count -ge 1)) '只改 description 判 PASS，但打印 NOTE（注释差异不静默）' ("status=$($r.Status) notes=$(@($r.Notes).Count)")
+
+        # 语义键的说明必须逐字一致：intervalMin 的「0 是什么意思」不是措辞面，是语义面
+        $semanticNote = Join-Path $sandbox 'interval-note-only.schema.json'
+        New-SchemaVariant -SourcePath $LeftPath -DestinationPath $semanticNote -Mutate { param($d) $d.properties.intervalMin.description = '该行最短轮询间隔（分钟）；0 = 每轮到期' }
+        $r = Invoke-ParityGate -LeftPath $LeftPath -RightPath $semanticNote
+        $hit = (@($r.Diffs) -join "`n") -match '/properties/intervalMin/description'
+        Add-Assertion (($r.Status -eq 'FAIL') -and $hit) 'intervalMin 的说明两仓不一致判 FAIL（语义面不是措辞面）' ("status=$($r.Status) named=$hit")
 
         # 缺路：按相对位置推出来的路径不存在 => SKIP；显式指路不存在 => FAIL
         $missing = Join-Path $sandbox 'no-such-dir\missing.schema.json'

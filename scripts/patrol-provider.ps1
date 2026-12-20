@@ -257,3 +257,22 @@ function Sync-PatrolProviderRoundResult {
     $fn = $opt.syncBack.function
     return (& $fn @args -Item $Item)
 }
+
+function Sync-PatrolProviderTargetIdentity {
+    # optional 能力（只读）：provider 自报「真实远端目标身份」，供写回层与 -Target 逐字比对。
+    # 与 Sync-PatrolProviderRoundResult 差三处，缺一不可：
+    #   1) 没声明这个槽 -> 返回 $null（「没有这个能力」），而不是 $false（「能力说不行」）；
+    #   2) 槽里不注入 -Item（身份不是「某一行的」东西，是 provider 级的）；
+    #   3) 调用失败不吞：抛给调用方，由调用方决定降级（写回层降级成 NOTICE 放行）。
+    param(
+        [Parameter(Mandatory)]$Provider,
+        [hashtable]$Extra = @{}
+    )
+    $opt = $Provider.Descriptor.optional
+    Install-PatrolProviderFunctions -Provider $Provider
+    if ($null -eq $opt -or $null -eq $opt.targetIdentity) { return $null }
+    $vals = @{} + $Provider.Values + $Extra
+    $args = Expand-PatrolAdapterArgs -ArgSpec $opt.targetIdentity.args -Values $vals
+    $fn = $opt.targetIdentity.function
+    return (& $fn @args)
+}

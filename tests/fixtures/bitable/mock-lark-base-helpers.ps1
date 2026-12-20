@@ -35,8 +35,16 @@ function Get-LarkConfig {
     if ($cfg.PSObject.Properties['sync_back']) { $syncBack = [bool]$cfg.sync_back }
     $baseToken = 'mock-base-token'
     if ($cfg.PSObject.Properties['base_token']) { $baseToken = [string]$cfg.base_token }
+    # 真 helper（auto-deploy\_inter-agent\lark-base-helpers.ps1）的 Get-LarkConfig 是
+    # 原样返回配置 JSON（读文件 → ConvertFrom-Json → 直接返回），而适配器的写回读的是
+    # $cfg.table_ids.tasks。mock 必须优先认同一处：当配置同时有顶层 table_id 与
+    # table_ids.tasks 且两者不同，若 mock 仍读顶层就会写到另一张表却给假绿。
     $tableId = 'mock-table-id'
-    if ($cfg.PSObject.Properties['table_id']) { $tableId = [string]$cfg.table_id }
+    if ($cfg.PSObject.Properties['table_ids'] -and $null -ne $cfg.table_ids -and
+        $cfg.table_ids.PSObject.Properties['tasks']) {
+        $tableId = [string]$cfg.table_ids.tasks
+    }
+    elseif ($cfg.PSObject.Properties['table_id']) { $tableId = [string]$cfg.table_id }
 
     return [pscustomobject]@{
         lark_cli   = 'lark-cli'

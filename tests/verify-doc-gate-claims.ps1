@@ -100,8 +100,8 @@ try {
     $bitableParams = Get-FunctionParamNames -Path $adapterPath -Name 'Sync-BitableRoundResult'
     Assert-True ($null -ne $bitableParams) '1) scripts/BitAbleAdapter.ps1 里有 Sync-BitableRoundResult'
     $bitableParams = @($bitableParams)
-    Assert-True (($bitableParams -join ',') -eq 'BitableConfigPath,Item,Identity') `
-        ('1) Sync-BitableRoundResult 具名参数恰好 BitableConfigPath/Item/Identity（实得 {0}）' -f ($bitableParams -join ','))
+    Assert-True (($bitableParams -join ',') -eq 'BitableConfigPath,Item,Identity,Target') `
+        ('1) Sync-BitableRoundResult 具名参数恰好 BitableConfigPath/Item/Identity/Target（实得 {0}）' -f ($bitableParams -join ','))
     Assert-True (-not ($bitableParams -contains 'SyncBack')) `
         ('1) 签名里没有 SyncBack —— 文案不得声称有这个开关（实得 {0}）' -f ($bitableParams -join ','))
 

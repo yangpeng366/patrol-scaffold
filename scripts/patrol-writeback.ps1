@@ -36,7 +36,18 @@
   digest 与 state 目前都**不含** `nextStep`（它属于源表行，由源侧维护），所以默认情况下
   本脚本不会碰「下一步」列；要写它，digest 行里得真的带上该字段。
 
+  行状态（plan 里逐行的 status）：`apply`（要写）/ `replay`（同一份 digest 重放过）/ `unchanged`
+  （内容一字未变）/ `empty`（没有可写字段）/ `noid`（这一行没有 id）/ `parked`（这一行停跑，本轮不写）。
+  `parked` 的判据复用调度层同一份停跑谓词（`intervalMin` 为 0 / 空 / 缺列 / 负数），与
+  `Get-PatrolDueSelection` 的 disabled 口径一致：停跑行本轮没有进展可写 → 不进 apply、不进 pending、
+  不生成幂等键、不入账本。键空间与账本形状都不变，既有键与既有条目照旧。
+
   只读边界：默认档对 digest / state / 账本只读，对远端零写入；`-Apply` 是唯一写入口。
+
+  目标口径（`-Target`）：写回层自己**不认**远端表——真正写哪张表由 provider 配置决定（bitable
+  是配置里的 `base_token` + `table_ids.tasks`），而幂等键按 `-Target` 算。两者一旦脱节，同一行换个
+  `-Target` 就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设。所以 provider 通道落笔时
+  必须过这道一致性闸门：provider 拿 `-Target` 与配置里的真实目标逐字比对，不一致即停手。
 
 .PARAMETER DigestPath
   patrol-loop.ps1 产出的 digest JSON（`scripts/downloads/patrol-<stamp>.json`）。
@@ -51,7 +62,11 @@
   provider 名，默认取 digest 的 `method`。参与幂等键，换源即换键空间。
 
 .PARAMETER Target
-  远端目标标识（如 `base_token/table_id`），参与幂等键；换表即换键空间，避免跨表误判重放。
+  远端目标标识（如 `base_token/table_id`），**必填**。两重身份：① 参与幂等键，换表即换键空间，
+  避免跨表误判重放；② provider 通道落笔前的一致性闸门——本参数会透传给 provider 的 syncBack
+  能力槽，由 provider 拿它与「配置里那张表的真实身份」逐字比对，不一致就当场停手（该行 FAIL、
+  零命令发出、零入账本）。没有真实远端概念的 provider（command / csv-file 等）不做 ②，
+  那时它只作键的一部分。
 
 .PARAMETER PlanFile
   把计划（含逐行状态、幂等键、字段）写成 JSON，便于人工审阅或交给下游。
@@ -64,7 +79,7 @@
 
 .EXAMPLE
   # 只看计划（默认，零写入）
-  pwsh -NoProfile -File scripts/patrol-writeback.ps1 -DigestPath scripts/downloads/patrol-20261112-082319.json -PlanFile $env:TEMP\plan.json
+  pwsh -NoProfile -File scripts/patrol-writeback.ps1 -DigestPath scripts/downloads/patrol-20261112-082319.json -Target "<base_token>/<table_id>" -PlanFile $env:TEMP\plan.json
 
 .EXAMPLE
   # 走 bitable 能力槽真写（前提：配置里 sync_back=true，且已人工批准这一轮）
@@ -99,6 +114,43 @@ function Stop-Usage {
     [Console]::Error.WriteLine("[writeback] ERROR: $Message")
     exit 2
 }
+
+function Test-WritebackTargetIdentity {
+    # 「-Target 与真实目标是否一致」的自检。三态：match（一致）/ mismatch（不一致）/ unknown（拿不到）。
+    # 拿不到不是错：provider 可能没声明 targetIdentity 能力，或环境里没配置（离线环境常见）。
+    # 拿不到就降级成 NOTICE 放行——preview 档的契约是「零远端、零失败」。
+    param([string]$ProviderName, [string]$Target)
+    if ([string]::IsNullOrWhiteSpace($Target)) {
+        return @{ State = 'unknown'; Target = ''; Reason = '未给 -Target' }
+    }
+    try {
+        . (Join-Path $script:RepoRoot 'scripts\patrol-provider.ps1')
+        $providerObj = Import-PatrolProvider -Provider $ProviderName
+        $identity = Sync-PatrolProviderTargetIdentity -Provider $providerObj
+        if ($null -eq $identity) {
+            return @{ State = 'unknown'; Target = ''; Reason = "provider '$ProviderName' 未声明 targetIdentity 能力" }
+        }
+        $real = [string]$identity.target
+        if ([string]::IsNullOrWhiteSpace($real)) {
+            return @{ State = 'unknown'; Target = ''; Reason = 'provider 报出的目标身份为空' }
+        }
+        if ($real -ne $Target) {
+            return @{ State = 'mismatch'; Target = $real; Reason = 'provider 配置里的真实目标与 -Target 不一致' }
+        }
+        return @{ State = 'match'; Target = $real; Reason = '' }
+    }
+    catch {
+        return @{ State = 'unknown'; Target = ''; Reason = $_.Exception.Message }
+    }
+}
+
+
+# 停跑谓词：复用调度层同一份读法（scripts\patrol-schedule.ps1::ConvertTo-PatrolInterval + Get-PatrolItemField），
+# 不抄第二份词表（AGENTS.md §5 第 3 条）。该文件只放纯函数，dot-source 无副作用。
+# dot-source 目标缺失时 '.' 会抛错，而本脚本 $ErrorActionPreference='Stop' → 直接崩；所以包一层 catch，
+# 转成 Stop-Usage（exit 2），别让缺文件变成一段红字堆栈。
+try { . (Join-Path $script:RepoRoot 'scripts\patrol-schedule.ps1') }
+catch { Stop-Usage "缺 scripts\patrol-schedule.ps1: $($_.Exception.Message)" }
 
 function Read-JsonFile {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Label)
@@ -208,7 +260,7 @@ function New-WritebackPlan {
 
     $stamp = [string](Get-PropValue $Digest 'stamp')
     $rows = @()
-    $counts = [ordered]@{ apply = 0; replay = 0; unchanged = 0; empty = 0; noid = 0; total = 0 }
+    $counts = [ordered]@{ apply = 0; replay = 0; unchanged = 0; empty = 0; parked = 0; noid = 0; total = 0 }
     foreach ($item in @(Get-PropValue $Digest 'items')) {
         if ($null -eq $item) { continue }
         $counts['total']++
@@ -218,6 +270,19 @@ function New-WritebackPlan {
             $rows += [pscustomobject]@{ id = ''; status = 'noid'; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
             continue
         }
+
+        # 停跑行：intervalMin 为 0 / 空 / 缺列 / 负数 → 本轮不写（状态 parked）。
+        # 判据与调度层逐字同构（ConvertTo-PatrolInterval + $null / <=0），一份词表事实源，不抄第二份。
+        # 位置：noid 分支之后（no-id 行按 noid 记，既有断言不破）、payload 计算之前
+        #（停跑判定不依赖 payload，且「停跑」优先于「empty」）。
+        # 效果：不进 pending、不写远端、不生成幂等键、不入账本——键空间与账本形状都不变。
+        $interval = ConvertTo-PatrolInterval -Value (Get-PatrolItemField -Item $item -Name 'intervalMin')
+        if (($null -eq $interval) -or ($interval -le 0)) {
+            $counts['parked']++
+            $rows += [pscustomobject]@{ id = $id; status = 'parked'; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
+            continue
+        }
+
         $stateRec = if ($State.ContainsKey($id)) { $State[$id] } else { $null }
         $payload = New-Payload -DigestItem $item -StateRecord $stateRec
         if ($payload.Fields.Count -eq 0) {
@@ -330,6 +395,11 @@ function Invoke-PlanWriter {
         # provider 能力槽：复用既有装配层与它自己的门，不在这里拼厂商命令
         . (Join-Path $script:RepoRoot 'scripts\patrol-provider.ps1')
         $providerObj = Import-PatrolProvider -Provider $ProviderName
+        # 目标身份由写回层权威给出：provider 拿它与「配置里那张表的真实身份」逐字比对，
+        # 不一致就停手（该行 FAIL、零命令、零入账）。
+        # 写进 Values 而不是走能力槽的 -Extra：Extra 与 config 同名会撞 hashtable 合并（重复 key 直接抛）。
+        # 直接赋值也压得住环境变量 PATROL_BITABLE_TARGET —— 落笔闸门不该被环境变量左右。
+        if ($providerObj.Values -is [System.Collections.IDictionary]) { $providerObj.Values['target'] = [string]$Plan.target }
         foreach ($row in $pending) {
             $item = [pscustomobject]@{ id = $row.id }
             foreach ($k in $row.payload.Keys) { $item | Add-Member -NotePropertyName $k -NotePropertyValue $row.payload[$k] -Force }
@@ -339,6 +409,14 @@ function Invoke-PlanWriter {
             }
             catch {
                 $results[$row.id] = @{ ok = $false; reason = $_.Exception.Message }
+                if ($_.Exception -is [System.InvalidOperationException]) {
+                    # 目标错配是整轮级别的错：停手，不再试下一行（每一行都会撞同一道闸门，
+                    # 逐行重试只是把同一个错重复 N 遍）。未尝试的行也得有名字，不能留「未收到写入结果」。
+                    foreach ($rest in @($pending | Where-Object { -not $results.ContainsKey($_.id) })) {
+                        $results[$rest.id] = @{ ok = $false; reason = '目标不一致，整轮停止（未尝试写入）' }
+                    }
+                    break
+                }
             }
         }
         return $results
@@ -346,12 +424,16 @@ function Invoke-PlanWriter {
     finally {
         Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
     }
+
 }
 
 # ---------------------------------------------------------------------------
 # 主流程
 # ---------------------------------------------------------------------------
 if ([string]::IsNullOrWhiteSpace($DigestPath)) { Stop-Usage '必须给 -DigestPath（本轮 digest JSON）' }
+if ([string]::IsNullOrWhiteSpace($Target)) {
+    Stop-Usage '必须给 -Target（远端目标标识，形如 <base_token>/<table_id>）：它参与幂等键；provider 通道落笔时还要与配置里的真实目标逐字比对，不一致即停手'
+}
 if (-not $StateFile) { $StateFile = Join-Path $script:RepoRoot 'state\patrol-state.json' }
 if (-not $LedgerFile) { $LedgerFile = Join-Path $script:RepoRoot 'state\writeback-ledger.json' }
 if ($Apply -and $WriterScript -and -not (Test-Path -LiteralPath $WriterScript -PathType Leaf)) {
@@ -372,13 +454,26 @@ if (Test-Path -LiteralPath $StateFile -PathType Leaf) {
 }
 
 $ledger = Read-WritebackLedger -Path $LedgerFile
+
+# 目标自检：-Target 与 provider 配置里的真实目标必须逐字一致（preview 档也要拦）。
+# 不一致是「参数给错了」（用法错误）-> exit 2；拿不到身份则降级放行并打 NOTICE。
+$targetCheck = Test-WritebackTargetIdentity -ProviderName $providerName -Target $Target
+if ($targetCheck.State -eq 'mismatch') {
+    Stop-Usage ("-Target 与 provider 配置里的真实目标不一致：-Target={0}，真实目标={1}（{2}）。不一致就停手，不出计划、不写远端。" -f $Target, $targetCheck.Target, $targetCheck.Reason)
+}
+if ($targetCheck.State -eq 'match') {
+    Write-Host ("[target] 已核对：{0}" -f $targetCheck.Target)
+}
+else {
+    Write-Host ("[target] 未核对（{0}）——本次不校验 -Target" -f $targetCheck.Reason)
+}
 $ledgerBefore = @($ledger.entries).Count
 $plan = New-WritebackPlan -Digest $digest -ProviderName $providerName -TargetName $Target -State $stateById -Ledger $ledger
 
 $mode = if ($Apply) { 'apply' } else { 'preview' }
-Write-Host ("[plan] {0} stamp={1} provider={2} target={3} items={4} apply={5} replay={6} unchanged={7} empty={8} noid={9}" -f `
+Write-Host ("[plan] {0} stamp={1} provider={2} target={3} items={4} apply={5} replay={6} unchanged={7} empty={8} parked={9} noid={10}" -f `
     $mode, $plan.stamp, $plan.provider, $(if ($Target) { $Target } else { '-' }), `
-    $plan.counts['total'], $plan.counts['apply'], $plan.counts['replay'], $plan.counts['unchanged'], $plan.counts['empty'], $plan.counts['noid'])
+    $plan.counts['total'], $plan.counts['apply'], $plan.counts['replay'], $plan.counts['unchanged'], $plan.counts['empty'], $plan.counts['parked'], $plan.counts['noid'])
 foreach ($row in @($plan.items)) {
     $keyShort = if ($row.idempotencyKey) { $row.idempotencyKey.Substring(0, 12) } else { '-' }
     $fieldText = if (@($row.fields).Count -gt 0) { @($row.fields) -join ',' } else { '-' }

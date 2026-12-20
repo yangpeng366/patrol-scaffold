@@ -30,6 +30,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 
@@ -64,12 +65,36 @@ function Set-MockConfig {
 }
 
 function New-Row {
-    param([string]$Id, [string]$Stage = '', [string]$Achievement = '', [string]$NextStep = '')
-    $o = [ordered]@{ id = $Id; title = "t-$Id"; priority = 'P1'; intervalMin = 60 }
+    param(
+        [string]$Id,
+        [string]$Stage = '',
+        [string]$Achievement = '',
+        [string]$NextStep = '',
+        [int]$IntervalMin = 60
+    )
+    $o = [ordered]@{ id = $Id; title = "t-$Id"; priority = 'P1'; intervalMin = $IntervalMin }
     if ($Stage) { $o['currentStage'] = $Stage }
     if ($Achievement) { $o['achievement'] = $Achievement }
     if ($NextStep) { $o['nextStep'] = $NextStep }
     return [pscustomobject]$o
+}
+
+function Set-MockConfigTableIds {
+    # C1 专用：顶层 table_id 与 table_ids.tasks 故意不同，用来验 mock 读的是哪一处。
+    param([string]$TopTableId, [string]$TasksTableId)
+    $json = '{{ "sync_back": true, "base_token": "mock-base-token", "table_id": "{0}", "table_ids": {{ "tasks": "{1}" }} }}' -f $TopTableId, $TasksTableId
+    [System.IO.File]::WriteAllText($cfgPath, $json, $utf8)
+}
+
+function Get-CurrentTarget {
+    # 当前配置里的真实目标（base_token/table_ids.tasks），跟适配器读的是同一处。
+    # table_ids.tasks 缺失时回退顶层 table_id——与 mock 助手的读法一致。
+    $doc = [System.IO.File]::ReadAllText($cfgPath, $utf8) | ConvertFrom-Json
+    $base = [string]$doc.base_token
+    $table = ''
+    if ($doc.PSObject.Properties['table_ids'] -and $doc.table_ids.PSObject.Properties['tasks']) { $table = [string]$doc.table_ids.tasks }
+    elseif ($doc.PSObject.Properties['table_id']) { $table = [string]$doc.table_id }
+    return ('{0}/{1}' -f $base, $table)
 }
 
 function New-Digest {
@@ -88,13 +113,15 @@ function New-Digest {
 }
 
 function Invoke-Writeback {
-    param([string]$DigestPath, [switch]$Apply)
+    param([string]$DigestPath, [switch]$Apply, [string]$Target = '')
     $args = @(
         '-DigestPath', $DigestPath,
         '-StateFile', $statePath,
         '-LedgerFile', $ledgerPath,
         '-Provider', 'bitable',
-        '-Target', 'mock-base-token/mock-table-id'
+        # -Target 跟着当前配置走（真实目标 = base_token/table_ids.tasks），
+        # 否则换了配置形状就会撞上写回层那道目标一致性闸门（那正是它该做的）。
+        '-Target', $(if ($Target) { $Target } else { Get-CurrentTarget })
     )
     if ($Apply) { $args += '-Apply' }
     $out = & pwsh -NoProfile -File (Join-Path $RepoRoot 'scripts\patrol-writeback.ps1') @args 2>&1
@@ -239,6 +266,57 @@ try {
     Assert-Case '8b) nextStep 映射到「下一步」列且值逐字相等' `
         ($payload8 -and (@($payload8.PSObject.Properties.Name).Count -eq 1) -and ([string]$payload8.'下一步' -eq '下一步该做什么')) `
         ("payload={0}" -f $(if ($payload8) { ($payload8 | ConvertTo-Json -Compress) } else { '<无>' }))
+
+    # 9) 目标表形状：配置同时有顶层 table_id 与 table_ids.tasks 且不同，写回必须认 table_ids.tasks
+    #    （真 helper 原样返回配置 JSON，适配器读 $cfg.table_ids.tasks；mock 若读顶层就会假绿）
+    Set-MockConfigTableIds -TopTableId 'top-table-id' -TasksTableId 'tasks-table-id'
+    $callsBefore9 = (Get-Calls).Count
+    $digest7 = Join-Path $root 'digest-7.json'
+    New-Digest -Path $digest7 -Stamp '20261217-700000' -Items @(
+        (New-Row -Id 't1' -Stage '完成' -Achievement '测目标表')
+    )
+    $r9 = Invoke-Writeback -DigestPath $digest7 -Apply
+    Set-MockConfig -SyncBack $true
+    $calls9 = Get-Calls
+    $last9 = if ($calls9.Count -gt $callsBefore9) { @($calls9)[-1] } else { $null }
+    Assert-Case '9a) 目标表形状用例 exit 0' ($r9.ExitCode -eq 0) ("exit={0}" -f $r9.ExitCode)
+    Assert-Case '9b) 目标表形状用例恰好发一条命令' ($calls9.Count -eq ($callsBefore9 + 1)) ("calls={0}->{1}" -f $callsBefore9, $calls9.Count)
+    $table9 = if ($last9) { Get-ArgValue -Call $last9 -Name '--table-id' } else { $null }
+    Assert-Case '9c) --table-id 取 table_ids.tasks 而非顶层 table_id' `
+        (($table9 -eq 'tasks-table-id') -and ($table9 -ne 'top-table-id')) `
+        ("table-id={0}" -f $table9)
+
+    # 10) parked 覆盖（核心）：显式 intervalMin=0 的停跑行，provider 槽 apply 档不写远端、不入账本
+    $callsBefore10 = (Get-Calls).Count
+    $digest8 = Join-Path $root 'digest-8.json'
+    New-Digest -Path $digest8 -Stamp '20261217-800000' -Items @(
+        (New-Row -Id 'p1' -Stage '完成' -Achievement '停跑不该被写' -IntervalMin 0)
+    )
+    $r10 = Invoke-Writeback -DigestPath $digest8 -Apply
+    $ledger10 = Get-LedgerEntries
+    Assert-Case '10a) parked 行 exit 0' ($r10.ExitCode -eq 0) ("exit={0}" -f $r10.ExitCode)
+    Assert-Case '10b) parked 行不发命令（命令数不增加）' ((Get-Calls).Count -eq $callsBefore10) ("calls={0}->{1}" -f $callsBefore10, (Get-Calls).Count)
+    Assert-Case '10c) parked 行不进账本' (-not @($ledger10 | Where-Object { [string]$_.itemId -eq 'p1' })) `
+        ("entries={0}" -f $ledger10.Count)
+    Assert-Case '10d) 摘要行报 parked=1' ($r10.Text -match 'parked=1') ''
+
+    # 11) 目标一致性闸门：-Target 与配置里的真实目标不一致 -> 整轮停手（零命令、零入账）
+    #     这道闸门堵的是「幂等键按 -Target 算、落笔却按配置那张表」：两者一脱节，
+    #     同一行换个 -Target 就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设。
+    $callsBefore11 = (Get-Calls).Count
+    $digest9 = Join-Path $root 'digest-9.json'
+    New-Digest -Path $digest9 -Stamp '20261217-900000' -Items @(
+        (New-Row -Id 'x1' -Stage '完成' -Achievement '目标错配不该被写')
+    )
+    $r11 = Invoke-Writeback -DigestPath $digest9 -Apply -Target 'mock-base-token/WRONG-TABLE'
+    $ledger11 = Get-LedgerEntries
+    Assert-Case '11a) target 错配 exit 2（写回层前置自检就拦，不出计划）' ($r11.ExitCode -eq 2) ("exit={0}" -f $r11.ExitCode)
+    Assert-Case '11e) target 错配时不出计划（无 [plan] 行）' ($r11.Text -notmatch '\[plan\]') ''
+    Assert-Case '11b) target 错配零命令发出' ((Get-Calls).Count -eq $callsBefore11) `</text>
+        ("calls={0}->{1}" -f $callsBefore11, (Get-Calls).Count)
+    Assert-Case '11c) target 错配不入账本' (-not @($ledger11 | Where-Object { [string]$_.itemId -eq 'x1' })) `
+        ("entries={0}" -f $ledger11.Count)
+    Assert-Case '11d) 理由点名目标不一致' ($r11.Text -match '目标不一致') ''
 }
 catch {
     Write-Host ("[FAIL] 异常：{0}" -f $_.Exception.Message)
