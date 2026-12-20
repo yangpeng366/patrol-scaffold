@@ -1,6 +1,6 @@
 # patrol-scaffold
 
-[![Release](https://img.shields.io/github/v/release/yangpeng366/patrol-scaffold.svg)](https://github.com/yangpeng366/patrol-scaffold/releases/latest)
+[![v0.3.0](https://img.shields.io/github/v/tag/yangpeng366/patrol-scaffold.svg)](https://github.com/yangpeng366/patrol-scaffold/releases/tag/v0.3.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/yangpeng366/patrol-scaffold/verify.yml?branch=main)](https://github.com/yangpeng366/patrol-scaffold/actions/workflows/verify.yml)
 [![skills.sh](https://skills.sh/b/yangpeng366/patrol-scaffold)](https://skills.sh/yangpeng366/patrol-scaffold)
 
