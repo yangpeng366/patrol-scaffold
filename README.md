@@ -9,9 +9,7 @@
 看门狗自愈」这类 recurring 需求的人：换数据源只改适配器（飞书 Bitable / 腾讯文档智能表格 / CSV /
 命令输出 / 本地 JSON），调度器、worker、回写、看门狗整条链路原样复用。
 
-**版本：0.3.0（开发中，尚未发布；最新已发布版为
-[v0.2.0](https://github.com/yangpeng366/patrol-scaffold/releases/tag/v0.2.0)**）| 变更见
-[`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
+**版本：0.3.0**（2026-12-20）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
 [`docs/releasing.md`](docs/releasing.md)；版本事实源是 [`VERSION`](VERSION)。
 
 从一套在用的飞书巡检定时任务系统抽象而来。核心洞察：整套巡检链路里只有最顶层的

@@ -123,7 +123,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
 | `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
-| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 78，干净安装即 `checked=78 ok=78`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
+| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 81，干净安装即 `checked=81 ok=81`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
 | `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-ci-gate-parity.ps1` | `summary pass=12 fail=0` + `RESULT: PASS` | `fail>0`（CI 与本清单不同源即红，并点名差哪一道） |
 | `verify-release-readiness.ps1` | `summary pass=18 skip=0 fail=0` + `RESULT: PASS`（CI 浅克隆下 C 组一条 SKIP → `pass=17 skip=1 fail=0`） | `fail>0`（版本 / 受控文件数 / 归档记录 / §6 tag 名任一处口径打架即红） |
@@ -230,6 +230,7 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 2026-12-19 | 0.3.0 | `b2d9a39` | 74（+`SHA256SUMS.txt` = 75 条目） | `_releases\patrol-scaffold-0.3.0-b2d9a39\`（已另存持久副本） | 389375 | `372239a3` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `dfcb761` | 77（+`SHA256SUMS.txt` = 78 条目） | `_releases\patrol-scaffold-0.3.0-dfcb761\`（已另存持久副本） | 417256 | `b1002975` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `2bb6746` | 77（+本轮新增 `tests/verify-doc-commands.ps1` = 78；+`SHA256SUMS.txt` = 79 条目） | `_releases\patrol-scaffold-0.3.0-2bb6746\`（已另存持久副本） | 432722 | `834facd0` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-20 | 0.3.0 | `e8d0983` | 81（+`SHA256SUMS.txt` = 82 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip`（未另存持久目录） | 478164 | `07215cd1` | 同机连跑两次 sha256 相同 | `PASS`（12/12 verify ok） |
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
@@ -348,6 +349,18 @@ sidecar _releases\patrol-scaffold-0.3.0-2bb6746\patrol-scaffold-0.3.0.zip.sha256
 sourced 77/77 受控文件取自 HEAD blob（工作区未提交改动一律不进发布物）+ 1 个新增文件取自工作区
 ```
 
+**0.3.0 第十次候选（2026-12-20，base commit `e8d0983`）**：本仓补上写回层的两道目标闸门
+（`-Target` 必填 + provider 落笔时与真实目标逐字比对；preview 档也核对真实目标），新增三份文档
+（真表演练记录、preview 校验提案、跨仓写回口径对照），受控文件从 78 变 81，所以按新 HEAD 重打一次——
+12 项 verify 全 `ok`，归档落在 `%TEMP%\patrol-scaffold-release\`（**未另存持久目录**）；
+第九次候选可由 base commit `2bb6746` 复现，第十次候选可由 base commit `e8d0983` 复现。
+
+```
+sha256  07215cd10d8c0c974e0cce6119f219dc6a10d4ed76de37ec32c35a3b7c49fcdd
+sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：<clean>；sourced 81/81 受控文件取自 HEAD blob
+```
+
 > **下一轮接手时**：本候选的 base commit `2bb6746` 不含新增的 `tests/verify-doc-commands.ps1`，
 > 所以 §2.3 表里那一行的「文件数」列写的是 **base commit 那棵树的 77**（`+本轮新增 … = 78`）——
 > §1.1 / §3.1 的「受控文件数」写的是 **78**（= `git ls-files` 77 + 本轮新增 1），两处口径不同是有意的：
@@ -415,7 +428,7 @@ pwsh -NoProfile -File <repo>\scripts\sync-install.ps1 -InstalledPath $skillDir  
 pwsh -NoProfile -File <repo>\tests\verify-install-sync.ps1
 ```
 
-- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 78；
+- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 81；
   少装一个文件会变成 `missing` 并 `fail=1`）。`ok` 只数**受控文件**里没被点名的个数，清单外多出的
   `extra` 不计入——所以装了本地扩展时 `ok` 仍等于 `checked`，不会出现负数。`N` 随 HEAD 增长，**别把它当常量背**——对不上就先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`exit 1`**：有漂移，逐条 `[FAIL] <kind> <path>` 点名。`kind` 只有六种：`missing`（缺文件）、
