@@ -232,6 +232,7 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 2026-12-19 | 0.3.0 | `dfcb761` | 77（+`SHA256SUMS.txt` = 78 条目） | `_releases\patrol-scaffold-0.3.0-dfcb761\`（已另存持久副本） | 417256 | `b1002975` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-19 | 0.3.0 | `2bb6746` | 77（+本轮新增 `tests/verify-doc-commands.ps1` = 78；+`SHA256SUMS.txt` = 79 条目） | `_releases\patrol-scaffold-0.3.0-2bb6746\`（已另存持久副本） | 432722 | `834facd0` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-20 | 0.3.0 | `e8d0983` | 81（+`SHA256SUMS.txt` = 82 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip`（未另存持久目录） | 478164 | `07215cd1` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-20 | 0.3.0 | `2831fcb` | 81（+`SHA256SUMS.txt` = 82 条目） | `_releases\patrol-scaffold-0.3.0-2831fcb\`（已另存持久副本） | 468496 | `10123df7` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
@@ -359,6 +360,21 @@ sourced 77/77 受控文件取自 HEAD blob（工作区未提交改动一律不�
 ```
 sha256  07215cd10d8c0c974e0cce6119f219dc6a10d4ed76de37ec32c35a3b7c49fcdd
 sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
+打包时 git status --short：<clean>；sourced 81/81 受控文件取自 HEAD blob
+```
+
+**0.3.0 第十一次候选（2026-12-20，base commit `2831fcb`）**：这一版把「对外口径与实现对齐」做完——
+三处「0.3.0 未改 provider 面」与源码相反的表述改正（0.3.0 确实改了 bitable 描述文件 / 模块与装配层），
+digest 落盘路径补上 `scripts/` 前缀，受控文件数 64 / 24 两处陈旧数字按闸门自报值改为 81 / 31，
+四件待拍板事项的落地状态（preview 也拦 target 已落地、跨仓语义面已升为 FAIL、兄弟仓账本已补但重复派活未解、
+人工写回守停跑三态只在兄弟仓做全）写进 README 与对照文档。受控文件仍是 81 份（只改既有文件），按新 HEAD 重打一次——
+13 项 verify 全 `ok`，归档落在 `_releases\patrol-scaffold-0.3.0-2831fcb\`（已另存持久目录），
+解包后交 `verify-install-drift` 实检 `checked=81 ok=81 fail=0 missing=0 content=0 bom=0 extra=0`，
+同机连跑两次 sha256 相同。第十次候选可由 base commit `e8d0983` 复现。
+
+```
+sha256  10123df74b8e94d9d8cf2b21a633355d6558d02b3deee5ef8fe1b4cf0e68fe1c
+sidecar _releases\patrol-scaffold-0.3.0-2831fcb\patrol-scaffold-0.3.0.zip.sha256
 打包时 git status --short：<clean>；sourced 81/81 受控文件取自 HEAD blob
 ```
 
