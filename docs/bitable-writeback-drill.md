@@ -4,7 +4,7 @@
 >
 > | 层 | 谁做 | 现状 |
 > |---|---|---|
-> | 写回层（preview-first / 幂等键 / 账本） | `scripts/patrol-writeback.ps1` | 已离线钉住：`tests/verify-writeback-plan.ps1`（51 条断言） |
+> | 写回层（preview-first / 幂等键 / 账本） | `scripts/patrol-writeback.ps1` | 已离线钉住：`tests/verify-writeback-plan.ps1`（70 条断言） |
 > | provider 能力槽（双门 + 列名映射） | `scripts/BitAbleAdapter.ps1` | 已离线钉住：`tests/verify-bitable-writeback.ps1`（28 条断言，仓内 mock 助手顶替仓外依赖） |
 > | 远端落笔（`lark-cli base +record-upsert`） | lark-cli / 飞书 | **对真表从未实跑过**——只申请 `base:record:update`，且只在人工批准后触发 |
 >
@@ -35,11 +35,20 @@ $env:PATROL_BITABLE_CONFIGPATH = "$env:USERPROFILE\.patrol\bitable-drill.json"
 ```
 
 ```json
-{ "sync_back": true, "base_token": "<演练表所在 base>", "table_id": "<演练表 id>" }
+{
+  "sync_back": true,
+  "base_token": "<演练表所在 base>",
+  "table_id": "<演练表 id>",
+  "table_ids": { "tasks": "<演练表 id>" },
+  "lark_cli": "lark-cli",
+  "notify": { "user_open_id": "<你的 open_id>" }
+}
 ```
 
-真实环境里这两个键由仓外 `lark-base-helpers.ps1` 的 `Get-LarkConfig` 读取；本仓的 mock 助手读同名键，
-所以演练配置在两套实现下形状一致（改一处就够）。
+**真实形状以 `table_ids.tasks` 为准**（2026-12-19 实测）：仓外 `lark-base-helpers.ps1` 的 `Get-LarkConfig`
+只是 `Get-Content | ConvertFrom-Json` 原样返回配置 JSON，而适配器 `scripts/BitAbleAdapter.ps1` 写回时读
+`$cfg.table_ids.tasks`——单数的 `table_id` **根本没人读**（只有仓内 mock 助手会读它）。仓内 mock 现已按
+同一形状读（`table_ids.tasks` 优先、回退单数 `table_id`），两套实现才对得上；两键都给最稳。
 
 ## 4. 六步演练
 
@@ -49,7 +58,7 @@ $env:PATROL_BITABLE_CONFIGPATH = "$env:USERPROFILE\.patrol\bitable-drill.json"
 pwsh -NoProfile -File tests/verify-bitable-writeback.ps1
 ```
 
-判据：`summary pass=28 fail=0` + `RESULT: PASS`。这一道把「命令形状 / 目标表 / 列名 / 幂等 / 失败不记账 /
+判据：`summary pass=40 fail=0` + `RESULT: PASS`。这一道把「命令形状 / 目标表 / 列名 / 幂等 / 失败不记账 /
 配置门」全在假 lark-cli 上跑过一遍。
 
 ### 第 1 步：造一份 digest
@@ -74,11 +83,18 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 `
 判据：逐行 `[plan] apply <id> key=… fields=…`；末尾 `[preview] 零远端写入、账本未改动；要落笔加 -Apply`。
 **这句字样本身就是判据**——它变了就说明 preview-first 被动过。
 
-> ⚠️ **人工必须逐行剔掉停跑行**：digest 里含**全部**行（不只是本轮 due 的行），所以 `intervalMin=0`
-> 的停跑行也会被列成 `apply`。根因是写回层**没看** `intervalMin`（不是没法判：按停跑语义 0 / 空 / 缺列 /
-> 负数同为停跑——`patrol-schedule.ps1::ConvertTo-PatrolInterval` 的谓词就在那儿，复用即可）；
-> 修复方案见 `docs/parked-writeback-proposal.md`（提案，待拍板）。
-> **在写回层补上判定之前，停跑行一律不要批**（它们没有本轮进展可写）。
+> ℹ️ **`-Target` 现在是真闸门，不只是幂等键的一部分**：它**必填**（缺了直接 exit 2），而且 provider 通道
+> 落笔时，`scripts/BitAbleAdapter.ps1` 会拿它与配置里的 `base_token` + `table_ids.tasks` **逐字比对**，
+> 不一致就当场停手（该行 FAIL、零命令发出、零入账本）。原因：真正写哪张表由配置决定，而幂等键按
+> `-Target` 算；两者一旦脱节，同一行换个 `-Target` 就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设。
+> preview 档不装配 provider（零远端），**不校验** target——校验发生在落笔那一刻。
+**这句字样本身就是判据**——它变了就说明 preview-first 被动过。
+
+> ℹ️ **停跑行已由写回层兜住**：digest 里含**全部**行（不只是本轮 due 的行），旧口径下 `intervalMin=0`
+> 的停跑行会被列成 `apply`；现在写回层复用调度层的停跑谓词（0 / 空 / 缺列 / 负数同为停跑——
+> `patrol-schedule.ps1::ConvertTo-PatrolInterval` 的谓词就在那儿），把它们标成新状态 `parked`：
+> 不进 apply、不进 pending、不生成幂等键、不入账本。人工复核照旧保留，但**不再需要手工剔除停跑行**。
+> 口径与本次改动见 `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md`。
 
 ### 第 3 步：存原值快照（**先存再写**，回滚靠它）
 

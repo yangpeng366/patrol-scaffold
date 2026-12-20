@@ -139,7 +139,8 @@ function Resolve-ItemName  { param(...) }   # resolve-name()
   "listItems":   { "function": "Get-PatrolItems",  "args": { "<参数>": "${<key>}" } },
   "writeBack":   { "function": "Save-PatrolItems", "args": { "<参数>": "${<key>}" } },
   "resolveName": { "function": "Resolve-ItemName", "args": {} },
-  "optional":    { "syncBack": { "function": "<函数>", "args": {} } }
+  "optional":    { "syncBack": { "function": "<函数>", "args": {} },
+                  "targetIdentity": { "function": "<只读函数>", "args": {} } }
 }
 ```
 
@@ -147,7 +148,11 @@ function Resolve-ItemName  { param(...) }   # resolve-name()
 - 槽位 `args` 的键名必须是该槽位 `function` 在模块 `param(...)` 里真实声明的具名参数（逐字含大小写；
   `verify-adapter-spec.ps1` 的 `E-ARGNAME` 会静态挡）。`-Items` / `-Item` 由装配层注入，不要写进 `args`；
   反方向不要求：函数声明了但 `args` 没给的参数（如 `$Items`）是合法的
-- `optional` 放能力型函数（如 bitable 的 syncBack）；没有就留空对象
+- `optional` 放能力型函数；没有就留空对象。现有两个槽：
+  - `optional.syncBack`：**写**能力（落远端）。人工显式触发在上游 `patrol-writeback.ps1 -Apply`。
+  - `optional.targetIdentity`：**只读**能力，回报「本仓配置里那张表的真实身份」
+    （形如 `{ baseToken, tableId, target }`）。写回层拿它与 `-Target` 逐字比对，preview 档就能拦下
+    错配；provider 没有这个槽时降级为「不校验」（打 NOTICE 放行），不阻塞 preview。
 
 ---
 

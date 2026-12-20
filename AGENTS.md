@@ -115,7 +115,13 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 
 `scheduleState` 的取值事实源在兄弟仓 dsh-patrol 的 `src/core/schedule.ts`（`set` / `stopped` / `unset`），本仓只在 `scripts/patrol-schedule.ps1::Get-PatrolScheduleReading` 消费同一套取值，**不写进 `schemas/item.schema.json`**——一是那会变成第二份词表，二是两份 schema 的键集合由 `tests/verify-item-contract-parity.ps1` 逐键对拍，兄弟仓没加这个键时本仓加了即判红（schema 的 `additionalProperties: true` 已经放行该字段）。三态只贴标签、不改调度口径：正数 = `set`，显式 `0` = `stopped`（有人写了「这行停跑」），缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）；`stopped` 与 `unset` 在 due 判定里同样不派发。
 
-**写回双门口径（别写成 `-SyncBack`）**：能力槽函数不靠自身参数开关。门 A = 描述文件是否声明 `optional.syncBack`（`scripts/patrol-provider.ps1::Sync-PatrolProviderRoundResult` 判，缺槽返回 `$false`、函数根本不被调用）；门 B = provider 外部配置（`bitable` 是 `sync_back=true`，`tencent-docs` 是 `config.syncBack` 且 `Save-PatrolItems -SyncBack`）。人工显式触发统一在上游 `scripts/patrol-writeback.ps1 -Apply`（默认只打印计划）。所以 `Sync-BitableRoundResult(BitableConfigPath, Item, Identity)` 里**没有**、也不该声称有 `-SyncBack`；四象限负例已钉在 `tests/verify-writeback-plan.ps1` §9。
+**目标自检三态**：`scripts/patrol-writeback.ps1` 在出计划前会核对 `-Target` 与 provider 报出的「真实目标」
+（provider 侧新槽 `optional.targetIdentity`，只读；bitable 读配置里的 `base_token` + `table_ids.tasks`）——
+**一致**放行并自报「已核对」；**不一致** `exit 2`（参数给错了，属用法错误，preview 档也拦）；
+**拿不到**（provider 没声明这个槽 / 环境里没配置）降级成 NOTICE 放行，不阻塞离线与无凭据环境。
+provider 没声明该槽时，落笔那一刻仍由它自己的 `Sync-BitableRoundResult` 比对兜底（`exit 1`）。
+
+**写回双门口径（别写成 `-SyncBack`）**：能力槽函数不靠自身参数开关。门 A = 描述文件是否声明 `optional.syncBack`（`scripts/patrol-provider.ps1::Sync-PatrolProviderRoundResult` 判，缺槽返回 `$false`、函数根本不被调用）；门 B = provider 外部配置（`bitable` 是 `sync_back=true`，`tencent-docs` 是 `config.syncBack` 且 `Save-PatrolItems -SyncBack`）。人工显式触发统一在上游 `scripts/patrol-writeback.ps1 -Apply`（默认只打印计划）。所以 `Sync-BitableRoundResult(BitableConfigPath, Item, Identity, Target)` 里**没有**、也不该声称有 `-SyncBack`；四象限负例已钉在 `tests/verify-writeback-plan.ps1` §9。
 
 **离线自测命令清单**（全部无凭据、无网络，可直接进 CI）：
 
@@ -130,7 +136,7 @@ pwsh -NoProfile -File tests/verify-state-externalization.ps1    # 运行态外�
 pwsh -NoProfile -File tests/verify-provider-isolation.ps1      # 同名函数不串味
 pwsh -NoProfile -File tests/verify-csv-file-adapter.ps1        # csv-file 自测
 pwsh -NoProfile -File tests/verify-command-adapter.ps1          # command 自测
-pwsh -NoProfile -File tests/verify-writeback-plan.ps1           # 回写层：preview-first + 幂等键 + provider 双门组合（51 条断言）
+pwsh -NoProfile -File tests/verify-writeback-plan.ps1           # 回写层：preview-first + 幂等键 + provider 双门组合 + 停跑行归 parked + 目标必填（70 条断言）
 pwsh -NoProfile -File tests/verify-doc-gate-claims.ps1          # 双门口径漂移：文案不许重新长出 -SyncBack（20 条断言，同样默认只扫受控文件集）
 pwsh -NoProfile -File tests/verify-tencent-docs-adapter.ps1     # 腾讯文档 mock 自测
 pwsh -NoProfile -File tests/verify-no-secrets.ps1               # 密钥卫生
@@ -174,11 +180,15 @@ pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1          # 跨仓动态�
 
 停跑语义（`scripts/patrol-schedule.ps1`）：intervalMin 为 0 / 空 / 缺列 / 负数 = 停跑；intervalMin > 0 但 lastRun 未到 = 未到期，不是停跑。
 
+**症状**：`-Target` 写错了照样落笔，幂等键却按错的 target 算。
+**原因**：`scripts/patrol-writeback.ps1` 的幂等键串里带了 target，但真正写哪张表由 provider 配置决定（bitable 读配置里的 `base_token` + `table_ids.tasks`）。两者脱节 → 同一行换个 `-Target` 就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设。
+**对策**：写回层现在 `-Target` **必填**（缺则 `exit 2`，手册 §4 第 2 步本就这么写）；provider 通道落笔时把它透传给 provider，由 provider 与配置里的真实目标逐字比对，不一致即停手（该行 FAIL、零命令发出、零入账本）。复现见 `tests/verify-bitable-writeback.ps1` §11。
+
 **症状**：写回计划里把停跑行也列成了 `apply`，照着批就会给停跑项目写回。
-**原因**：digest 含**全部**行（不只是本轮 due 的行），而写回层 `New-WritebackPlan` 全程**没看** `intervalMin` → 停跑行也走到 `status='apply'`。
+**原因**：旧口径下 digest 含**全部**行（不只是本轮 due 的行），而写回层 `New-WritebackPlan` 全程**没看** `intervalMin` → 停跑行也走到 `status='apply'`。
   实测：`csv-file` 样本 dry-run `due=1/3 disabled=2`，digest 里三行全在，写回计划把两个 `intervalMin=0` 的停跑行也列成 `apply`。
-**对策**：人工逐行剔除停跑行（见 `docs/bitable-writeback-drill.md` §4 第 2 步的警告）；根治方案见 `docs/parked-writeback-proposal.md`——
-  复用调度层的停跑谓词（`ConvertTo-PatrolInterval` ≤0 / $null），**不必动 item 契约**（`intervalMin` 是 schema 必填字，缺列也按停跑同义）。
+**对策**：**已修**——写回层现在复用调度层的停跑谓词（`ConvertTo-PatrolInterval` + `$null` / `<=0`），停跑行在计划里归新状态 `parked`：不进 apply、不进 pending、不生成幂等键、不入账本，**不必动 item 契约**（`intervalMin` 是 schema 必填字，缺列也按停跑同义）。
+  人工逐行剔除停跑行只作第二道防线（见 `docs/bitable-writeback-drill.md` §4 第 2 步）；口径与本次改动见 `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md`。
 
 ### 7.3 门禁与环境
 

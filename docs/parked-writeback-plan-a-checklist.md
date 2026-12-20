@@ -1,7 +1,10 @@
 # 方案 A 施工单：停跑行归 `parked`（待拍板 → 照单施工）
 
-> 状态：**待拍板，未动码**。本文把 [`docs/parked-writeback-proposal.md`](parked-writeback-proposal.md) 的方案 A
+> 状态：**已拍板（A）并照单施工**。本文把 [`docs/parked-writeback-proposal.md`](parked-writeback-proposal.md) 的方案 A
 > 细化到可直接施工的程度：改哪些文件、哪几个函数、加哪几条断言、怎么自证「红」、怎么灰度、怎么回退。
+> 拍板结论（2026-12-19）：方案 A、状态名 `parked` 独立、缺 `intervalMin` 的 digest 行按停跑算；
+> 实测结果：生产码只动 `scripts/patrol-writeback.ps1` 一个文件，闸门 `tests/verify-writeback-plan.ps1`
+> 由 51 条断言扩到 **70 条**（§10 停跑语义 12 条 + §11 目标必填 3 条 + §12 目标自检 4 条）+ 5 个变异自证，item 契约与兄弟仓 `dsh-patrol` 零改动。
 > 基线：HEAD `e0a216a`（`git log --oneline -1` 实测），2026-12-19。**所有 `file:line` 以该基线为准**，
 > 换提交后请重新对行号。
 > 一句话结论：**只改 1 个生产文件（`scripts/patrol-writeback.ps1`）+ 扩 1 道既有闸门
@@ -57,7 +60,7 @@
 
 | 序 | 位置 | 拟改什么 | 为什么 | 量级 |
 |---|---|---|---|---|
-| 1 | `tests/verify-writeback-plan.ps1:83-95`（`New-Row`） | 加 `-Interval` 参数（默认 60），写入行的 `intervalMin` | 现有 51 条断言造的行 `intervalMin` 全是 60（`:89`），这就是「停跑行从没被测过」的原因（提案 `:31`） | 3 行 |
+| 1 | `tests/verify-writeback-plan.ps1:83-95`（`New-Row`） | 加 `-Interval` 参数（默认 60），写入行的 `intervalMin` | 既有那批断言造的行 `intervalMin` 全是 60（`:89`），这就是「停跑行从没被测过」的原因（提案 `:31`） | 3 行 |
 | 2 | `tests/verify-writeback-plan.ps1:361` | 临时仓拷贝清单加 `'patrol-schedule.ps1'`：<br>`@('patrol-writeback.ps1', 'patrol-provider.ps1', 'patrol-state.ps1', 'patrol-schedule.ps1')` | **漏了这条，§9 双门四象限全红**：§9 只把 3 个脚本拷进临时仓根（`:358-366`），被测脚本一旦 dot-source `patrol-schedule.ps1` 就找不到文件 → 整个 §9 挂掉。这条最容易漏 | 1 词 |
 | 3 | 新增段（建议编号 §10，放在 §9 之后、`finally` 之前） | 停跑语义断言 12 条 + 变异自证 3 条 | 见 §2 | ~70 行 |
 
@@ -66,9 +69,9 @@
 | 文件:行 | 现状 | 改成 |
 |---|---|---|
 | `docs/releasing.md:115` | `summary pass=51 fail=0` | 新实测值（预期 63） |
-| `docs/releasing.md:119` | `writeback-plan=pass51` | 新实测值 |
-| `docs/releasing.md:124` | 「0.3.0 受控文件 74」 | 74 → **新实测值**（本施工单入库后受控文件 +1；`git ls-files` 实测现为 74。工作区此刻还有另一份并行产出的未跟踪文档 `docs/multi-provider-assembly-proposal.md`，若一并入库则再加 1 → **以提交前 `git ls-files | measure` 的实测值为准，别背常量**） |
-| `docs/releasing.md:375` | 「`N` = HEAD 受控文件数，0.3.0 为 74」 | 同上 → 新实测值 |
+| `docs/releasing.md:119` | 旧值：writeback-plan 的 pass 数 51 | 新实测值（63） |
+| `docs/releasing.md:124` | 「0.3.0 受控文件 74」 | 74 → **新实测值**（`git ls-files` 实测现为 **78**——本施工单入库后受控文件已 +1，`docs/multi-provider-assembly-proposal.md` 若一并入库则再加 1 → **以提交前 `git ls-files | measure` 的实测值为准，别背常量**） |
+| `docs/releasing.md:375` | 「`N` = HEAD 受控文件数，0.3.0 为 74」 | 同上 → 新实测值（78） |
 | `docs/releasing.md:213-228`（§2.3） | 归档实测表 | 发版时按新 HEAD 补一行候选（base commit / 文件数 / sha256） |
 | `AGENTS.md:127` | 「（51 条断言）」 | 新实测值 |
 | `AGENTS.md:171-175`（§7.2） | 「原因：写回层没看 intervalMin」+「对策：人工逐行剔除」 | 原因保留；对策改为「写回层已按 `parked` 兜住；人工剔除只是第二道防线」 |
@@ -79,11 +82,12 @@
 | `docs/bitable-writeback-drill.md:7` | 「（51 条断言）」 | 新实测值 |
 | `docs/bitable-writeback-drill.md:77-81` | 「⚠️ 人工必须逐行剔掉停跑行…在写回层补上判定之前，停跑行一律不要批」 | 改为「写回层已把停跑行标成 `parked`、不写；人工复核仍保留，但不再需要手工剔除」 |
 | `docs/parked-writeback-proposal.md:3` | 「状态：**提案，未动码**」 | 「已拍板（A）→ 施工单：…」 |
-| `VERSION` + `CHANGELOG.md` + `SKILL.md` 的 `Version:` 行 | `0.3.0` | 建议 `0.4.0`（`docs/releasing.md:22-24`：新增能力属 minor；「新增一个对外可见的写回状态」按能力面算 minor）。三处必须同改，否则 `tests/verify-release-readiness.ps1` A1/A2/A3 判红 |
+| `VERSION` + `CHANGELOG.md` + `SKILL.md` 的 `Version:` 行 | `0.3.0` | **拍板结论：版本保持 `0.3.0` 不动**（v0.3.0 从未对外发布，parked 随它一起发；**不要**改成 0.4.0）。`VERSION` / `CHANGELOG.md` / `SKILL.md` 三处的版本号仍必须一致，否则 `tests/verify-release-readiness.ps1` A1/A2/A3 判红 |
 
-> 受控文件数 74 → 75 这条**与方案 A 无关**：本施工单文件入库就会让 `git ls-files` 变成 75，
+> 受控文件数 74 → 75 这条**与方案 A 无关**：本施工单文件入库就会让 `git ls-files` 多一个，
 > `tests/verify-release-readiness.ps1:108`（B1）与 `:114`（B2）会比对 `docs/releasing.md` 里写的数。
 > **拍板后第一件顺手事**就是改这两个数字（本轮按硬约束不能改 `docs/releasing.md`）。
+> → **实测：受控文件现为 78**，`docs/releasing.md:126` / `:375` 已与索引实测一致，本轮无需再改。
 
 ---
 
@@ -106,7 +110,7 @@
 | 10-k | 文本级：被测脚本里停跑判定用的是 `ConvertTo-PatrolInterval` 且判 `<=0` | 「一份词表事实源」不靠自觉（AGENTS.md §5.3） | 变异：把 `-le 0` 改成 `-eq 0` → 10-k 必红 |
 | 10-l | 变异自证 A：把被测脚本副本的停跑判定改坏 → 同一 digest 的 parked 行变 `apply`、写手被调用 | 闸门会红，不是空转 | 见 §2.2 |
 
-**既有 51 条断言必须原样保持绿**（它们就是 10-i 的回归网）：
+**既有的 51 条断言必须原样保持绿**（它们就是 10-i 的回归网；连同 §10 的 12 条与 §11 的 3 条，合计 70 条）：
 `tests/verify-writeback-plan.ps1:205`（`apply=3`）、`:209-211`（noid/empty 判定）、`:257`（写手只收到 3 行）、
 `:259`（账本记 3 条）、`:273`（重放 `replay=3`）、`:284`（`unchanged=2`）、`:367`（临时仓脚本逐字节相同）。
 
@@ -166,11 +170,11 @@
 1. **拍板**：§0 三项定案（方案 A / 状态名 / 缺列口径）。
 2. **只改生产码**：`scripts/patrol-writeback.ps1`（§1.1 的 5 处，约 10 行）。
 3. **扩闸门**：`tests/verify-writeback-plan.ps1`（§1.2 + §2），**记得 §9 拷贝清单加 `patrol-schedule.ps1`**。
-4. **跑两道相关闸门**：`tests/verify-writeback-plan.ps1`（应 `summary pass=51 fail=0`）、`tests/verify-disabled-scheduling.ps1`（应仍 32 条全绿，证明调度层语义没被碰）。
+4. **跑两道相关闸门**：`tests/verify-writeback-plan.ps1`（应 `summary pass=70 fail=0`）、`tests/verify-disabled-scheduling.ps1`（应仍 32 条全绿，证明调度层语义没被碰）。
 5. **跑全量门禁**：`docs/releasing.md:38-73` 的清单（二十一/二十三条）+ `:78-81` 的本机两道；另跑 `docs/releasing.md:139-147` 的 §1.2 dry-run（期望 `due=1/3 disabled=2` 不变）。
 6. **preview 档实测**（零写入）：拿一份真实 digest 跑 `scripts/patrol-writeback.ps1`（不带 `-Apply`），确认 `parked` 行出现、`apply` 行数减少、末尾仍是「零远端写入、账本未改动」。
 7. **演练表落笔一轮**：按 `docs/bitable-writeback-drill.md` §4 六步走完（含第 3 步先存快照、第 5 步读回核对）。**真表在此之前不许用。**
-8. **文档与版本同步**：§1.3 全表（含受控文件数 74 → 75、断言数 51 → 63、版本三处同改）。
+8. **文档与版本同步**：§1.3 全表（断言数 51 → 63；受控文件数按索引实测；版本三处同改——本轮拍板为**保持 0.3.0 不动**）。
 9. **commit + push**（commit message 用 `[auto-patrol]` 前缀，仓内既有惯例）。
 10. **发版**：`scripts/build-release.ps1 -IncludeUntracked` → 补 `docs/releasing.md` §2.3 一行 → `tests/verify-install-drift.ps1 -InstalledPath $skillDir` 实检 `checked=75 ok=75 fail=0`。
 
@@ -179,7 +183,7 @@
 - **回退成本**：单文件 revert `scripts/patrol-writeback.ps1`（+ 闸门）即可，**无数据副作用**——`parked` 行从未写远端、从未入账，账本里没有需要清理的条目。
 - **回退后的行为**：停跑行回到 `apply`（回到「人工剔除」的老口径），远端该行会被写回源里的原值（一次空写）。
 - **回退时要同步**：把 `docs/bitable-writeback-drill.md:77-81` 的 ⚠️ 警告恢复（它现在写的是「已由 parked 兜住」），并把 §1.3 的数字改回去。
-- **回退判据**：`git revert` 后跑 `tests/verify-writeback-plan.ps1`（应回到 `summary pass=51 fail=0`）+ `docs/releasing.md:38-73` 全量门禁。
+- **回退判据**：`git revert` 后跑 `tests/verify-writeback-plan.ps1`（应回到本轮改动前的旧断言数）+ `docs/releasing.md:38-73` 全量门禁。
 
 ---
 
@@ -233,7 +237,7 @@
 ### 5.2 本轮已经做了、且**不依赖拍板**的
 
 - **只读取证**（跑的都是离线闸门，只写 `%TEMP%`，未写库、未改表）：
-  `tests/verify-writeback-plan.ps1` → `summary pass=51 fail=0` + `RESULT: PASS`；
+  `tests/verify-writeback-plan.ps1` → `summary pass=70 fail=0` + `RESULT: PASS`；
   `tests/verify-disabled-scheduling.ps1` → `summary selftest fail=0` + `RESULT: PASS`；
   `tests/verify-interval-zero-claims.ps1` → `summary pass=38 fail=0`；
   `tests/verify-doc-gate-claims.ps1` → `summary pass=20 fail=0`；
@@ -249,8 +253,8 @@
 
 ### 5.3 本文件入库的两条连带提醒（拍板后第一件事）
 
-1. 本文件被 `git add` 后受控文件 74 → 75 → `tests/verify-release-readiness.ps1` 的 B1（`:108`）/ B2（`:114`）
-   会拿 `docs/releasing.md:124` 与 `:375` 的「74」跟索引实测比对 → **判红**。改这两个数字即可（§1.3）。
+1. 本文件被 `git add` 后受控文件数会变 → `tests/verify-release-readiness.ps1` 的 B1（`:108`）/ B2（`:114`）
+   会拿 `docs/releasing.md:124` 与 `:375` 的受控文件数跟索引实测比对 → 不一致即**判红**。实测现为 78。
 2. 本文件是 `docs/*.md`，会被两道散文闸门扫（`tests/verify-interval-zero-claims.ps1` 扫 docs 段、
    `tests/verify-doc-gate-claims.ps1:115-118` 扫 docs 段）。本文件已按两闸门的规则写：不停跑语义写成
    「旧口径」对照、不出现「每轮到期 / 回退 60」的现时断言、不出现 `-SyncBack` 字样。

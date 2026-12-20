@@ -29,6 +29,9 @@
 
 - 描述文件 `adapters/<name>.adapter.json`（11 键 + optional）：provider 名、module、args、itemsPath、fieldMap
 - 模块契约三个函数：`Get-PatrolItems` / `Save-PatrolItems` / `Resolve-ItemName`（返回与 `schemas/item.schema.json` 同形的 item）
+- 能力槽（`optional`，可选）：`syncBack` = 写回能力（人工显式触发在上游 `patrol-writeback.ps1 -Apply`）；
+  `targetIdentity` = **只读**地回报本仓配置里那张表的真实身份（`{ baseToken, tableId, target }`），
+  写回层拿它与 `-Target` 逐字比对，preview 档就能拦下错配；不声明则降级为「不校验」（NOTICE 放行）
 - 跑法：切 provider 靠**环境变量** `$env:PATROL_ADAPTER='<name>'`，再 `pwsh -File scripts/patrol-loop.ps1 -TasksFile <file> -Once -DryRun`，JSON 走 stdout
   - ⚠️ **本脚本没有 `-Adapter` 参数**：它的 `param()` 里没有这一项，脚本也没有 `[CmdletBinding()]`，
     于是未知参数会**静默落进 `$args` 被忽略**——照 `-Adapter <name>` 跑不报错、exit 0，但 provider 不会换，仍是默认的 `local-json`。
@@ -222,7 +225,7 @@ threadId=(null)  fake=False  lastRun=(null)
 | 源里多一个字段，想带进 digest | ✅ | | `additionalProperties: true`，归一后原样保留 |
 | 想给 item 增加**必填**字段或改字段类型 | | ✅ | `schemas/item.schema.json` 是契约，跨仓同源（`verify-item-contract-parity`） |
 | 一轮里同时读两个源（A 源的任务派到 B 源回写） | | ✅ | 调度器一轮只装一个 provider；这是架构级需求 |
-| 新增一个能力槽（通知、审批…） | | ✅ | 装配层只认 `optional.syncBack` 一个槽 |
+| 新增一个能力槽（通知、审批…） | | ✅ | 装配层只认 `optional.syncBack`（写）与 `optional.targetIdentity`（只读）两个槽 |
 | 换 SKIP 判据（凭据键不叫 `configPath`） | | ✅ | `adapter-contract-test.ps1` 写死了键名 |
 | 让 provider 影响 due-list / 并发策略 | | ✅ | 那是第 2 层，适配器不该有话语权 |
 

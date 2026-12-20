@@ -9,6 +9,39 @@
 
 ### Added
 
+- **preview 档也核对「`-Target` 与真实目标」：新增只读能力槽 `optional.targetIdentity`。**
+  提案见 `docs/writeback-target-preview-proposal.md`（owner 拍板走方案 A）。此前 preview 档不装配 provider，
+  写错 target 时照样打印一份漂亮的 `[plan] apply … key=…`，人要批的那一屏看不出目标错了；
+  且 preview 与 apply 的键空间可能脱节（preview 传 A、apply 传 B → 两把不同的钥匙）。
+  现在：provider 可声明 `optional.targetIdentity`（**只读**，回报 `{ baseToken, tableId, target }`），
+  写回层在出计划前拿它与 `-Target` 逐字比对——一致则放行并自报「已核对」，不一致则 **exit 2**（参数给错了），
+  拿不到身份则降级成 NOTICE 放行（保住离线与无凭据环境）。改动：`scripts/patrol-provider.ps1`
+  （**核心四件之一**，按 AGENTS.md §5「先补契约」的例外条款走，契约补丁见
+  `references/adapter-spec.md` §10 与 `docs/adapting-a-provider.md` §0.1）、`scripts/BitAbleAdapter.ps1`、
+  `adapters/bitable.adapter.json`、`scripts/patrol-writeback.ps1`；`tests/verify-writeback-plan.ps1`
+  新增 §12 三态断言（一致 / 不一致 / 拿不到）+ 一条变异自证（66 → 70 条）。
+- **跨仓对拍新增「语义面」：两仓 `intervalMin` 的说明必须逐字一致。**
+  `tests/verify-item-contract-parity.ps1` 原本按设计只卡「约束面」、注释面（description 等）只 NOTE——
+  两仓的 description 本就各说各话，卡死措辞会让闸门因噪音被关掉。但 `intervalMin` 的说明是**契约语义**
+  （「0 到底什么意思」）：它曾一边写「0 = 每轮到期」、一边写「0 = 停跑（不进入调度）」，而两仓**代码**口径
+  都是「0 = 停跑」，语义矛盾藏在注释里溜过了。现在这一条从注释面提到约束面（不同即 FAIL），
+  并带一条 selftest 自证。
+
+- **`docs/cross-repo-writeback-parity.md`：跨仓写回口径对照（本仓 × `dsh-patrol`）——实测结论 + 待拍板清单。**
+  问的是「兄弟仓有没有本仓刚修的那个洞（幂等键与真实目标脱节）」，答案是**没有**：它的 `writeBack` 契约里
+  根本没有 target（`src/source/provider.ts:83`），读写共用同一份 options，不存在两个可分叉的输入。
+  但翻出三处口径差异：① 写回**无持久幂等账本**，去重靠进程内 Map，重启即清空（跨重启会重复写、重复派活）；
+  ② 人工写回路径（CLI report）不检查停跑三态（自动轮次一致）；③ 幂等键不含 provider / tableId，换表不隔离；
+  ④ **两仓 `schemas/item.schema.json` 的 `intervalMin` 说明文字已经漂移**——兄弟仓写「0 = 每轮到期」，
+  而两仓代码口径都是「0 = 停跑」；本仓的对拍脚本对 `description` 只 NOTE 不 FAIL，所以它能溜过去。
+  文档把四处都给了文件:行号与代码摘录，并列清要拍板的四件事。**两仓均未改。**
+- **`docs/writeback-target-preview-proposal.md`：让 preview 档也校验「`-Target` 与真实目标一致」的待拍板提案。**
+  落笔那半已落地（`-Target` 必填 + provider 落笔时逐字比对，见下方 Fixed 段）；preview 那半还开着：
+  preview 档不装配 provider（零远端），写错 target 时照样打印一份漂亮的 `[plan] apply … key=…`，
+  人要批的那一屏看不出目标错了；且 preview 与 apply 的键空间可能脱节（preview 传 A、apply 传 B →
+  两把不同的钥匙 → preview 说的「replay 不写」在 apply 时变成「apply 照写」）。提案给三个方案
+  （推荐 A：provider 增一个**只读**的「目标身份」能力槽）、把「要动核心四件」所需的契约补丁逐条列清、
+  并给出三件要拍板的事。**未动一行生产码。**
 - item 归一层新增 `scheduleState`（日程三态 `set` / `stopped` / `unset`），与兄弟仓 dsh-patrol 的
   `src/core/schedule.ts` 同源：正数 = `set`，显式 `0` = `stopped`（有人写了「这行停跑」），
   缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）。读法只有一份，在
@@ -26,10 +59,39 @@
 
 ### Changed
 
+- **写回层：停跑行不再被写回，状态名 `parked`。** `scripts/patrol-writeback.ps1::New-WritebackPlan`
+  现在复用调度层同一份停跑谓词（`scripts/patrol-schedule.ps1::ConvertTo-PatrolInterval` + `$null` / `<=0`），
+  把停跑行（`intervalMin` 为 0 / 空 / 缺列 / 负数）标成新状态 `parked`：不进 apply、不进 pending、
+  不生成幂等键、不入账本——幂等键空间与账本形状都不变。旧口径下写回计划会把停跑行也列成 `apply`，
+  照着批就等于给停跑项目白写一次。口径与调度层同源，item 契约（`schemas/item.schema.json`）与兄弟仓
+  `dsh-patrol` 零改动。闸门 `tests/verify-writeback-plan.ps1` 扩 §10：停跑语义四形态各一条断言、
+  正数行不受影响、账本与幂等键零影响 + 3 个变异自证（51 → 63 条断言）。
+
 - `tests/verify-disabled-scheduling.ps1` 增 19 条日程三态断言与第 4 个变异自证（13 → 32 条断言）。
 
 ### Fixed
 
+- **写回层：`-Target` 从「幂等键的一部分」升格为真闸门——必填，且落笔时与真实目标逐字比对。**
+  此前 `-Target` 写错也能落笔：真正写哪张表由 provider 配置决定（bitable 是配置里的
+  `base_token` + `table_ids.tasks`），而幂等键按 `-Target` 算——两者一脱节，同一行换个 `-Target`
+  就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设（真演练实测见
+  `docs/bitable-writeback-live-drill-20261219.md` §4.4 / §5.6）。现在两件事：
+  ① `-Target` **必填**，缺则 `exit 2`（手册 §4 第 2 步本就写着必填，脚本此前并未强制——文档说必填、
+  代码不认，是那种只有真跑才暴露的静默坑）；② provider 通道落笔时把它透传给
+  `Sync-BitableRoundResult` 的 `target` 参数，由 provider 与配置里的真实目标逐字比对，不一致即停手
+  （`InvalidOperationException` → 写回层判整轮失败：零命令发出、零入账本、exit 1）。preview 档不装配
+  provider（零远端），不校验 target——校验发生在落笔那一刻。改动 `scripts/patrol-writeback.ps1`、
+  `scripts/BitAbleAdapter.ps1`、`adapters/bitable.adapter.json`；核心四件（`patrol-provider.ps1` /
+  `patrol-loop.ps1` / `adapter-contract-test.ps1` / `item.schema.json`）与兄弟仓 `dsh-patrol` 零改动。
+- **离线闸门补三处覆盖**：`tests/verify-bitable-writeback.ps1` 新增「目标表形状」与「parked 行零写入」
+  两组断言（28 → 40 条），并把该文件的 UTF-8 输出编码设上（此前中文断言在代码页 936 下假红，
+  实测 `summary pass=26 fail=2`）；`tests/fixtures/bitable/mock-lark-base-helpers.ps1` 的 `Get-LarkConfig`
+  改成按真实形状读（`table_ids.tasks` 优先 → 单数 `table_id` 回退）——原实现只读单数键再自造
+  `table_ids.tasks`，两键不一致时离线闸门与线上会写到**不同的表**，属假绿；
+  `tests/verify-writeback-plan.ps1` 加 §11「`-Target` 必填」与 §12「目标自检三态」（63 → 70 条，含两条变异自证）。
+- **演练手册两处失准按实测改对**：`docs/bitable-writeback-drill.md` §3 的配置 JSON 示例改成真实形状
+  （`table_ids.tasks` 为准，单数 `table_id` 根本没人读）、§4 第 0 步的判据数 28 → 40；
+  `docs/bitable-writeback-live-drill-20261219.md` 里「fixtures 被 gitignore」的说法按 `git ls-files` 实测改对。
 - `docs/adapting-a-provider.md` 的切源命令改正为环境变量写法：`scripts/patrol-loop.ps1` 没有 `-Adapter`
   参数（`param()` 里没有，脚本也没有 `[CmdletBinding()]`，未知参数静默落进 `$args` 被忽略），
   正确写法是 `$env:PATROL_ADAPTER='<name>'` 后再跑 `pwsh -File scripts/patrol-loop.ps1 …`。

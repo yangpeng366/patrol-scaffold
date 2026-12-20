@@ -113,12 +113,12 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-command-adapter.ps1` | `summary pass=45 fail=0` | `fail>0` |
 | `verify-bitable-live.ps1` | `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，默认离线档只跑自测；skip 是那一段） | `fail>0`（缺凭据只 SKIP，不算红） |
 | `verify-disabled-scheduling.ps1` | `summary pass=32 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
-| `verify-writeback-plan.ps1` | `summary pass=51 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-writeback-plan.ps1` | `summary pass=70 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-gate-claims.ps1` | `summary pass=20 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-commands.ps1` | `summary pass=10 fail=0` + `RESULT: PASS` | `fail>0`（文档里的命令示例用了脚本 `param()` 不接受的参数即红，点名 `file:line`） |
 | `verify-interval-zero-claims.ps1` | `summary pass=38 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-scan-scope-selfproof.ps1` | `summary pass=19 fail=0` + `RESULT: PASS` | `fail>0` |
-| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass32 / writeback-plan=pass51 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
+| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass32 / writeback-plan=pass70 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
 | `verify-decision-prompt.ps1` | `summary pass=27 fail=0` | `fail>0` |
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
 | `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
@@ -127,7 +127,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-ci-gate-parity.ps1` | `summary pass=12 fail=0` + `RESULT: PASS` | `fail>0`（CI 与本清单不同源即红，并点名差哪一道） |
 | `verify-release-readiness.ps1` | `summary pass=18 skip=0 fail=0` + `RESULT: PASS`（CI 浅克隆下 C 组一条 SKIP → `pass=17 skip=1 fail=0`） | `fail>0`（版本 / 受控文件数 / 归档记录 / §6 tag 名任一处口径打架即红） |
-| `verify-bitable-writeback.ps1` | `summary pass=28 fail=0` + `RESULT: PASS` | `fail>0`（写回命令 / 目标表 / 列名 / 幂等重放 / 失败不记账 / 配置门任一处不对即红） |
+| `verify-bitable-writeback.ps1` | `summary pass=40 fail=0` + `RESULT: PASS` | `fail>0`（写回命令 / 目标表 / 列名 / 幂等重放 / 失败不记账 / 配置门任一处不对即红） |
 | `verify-state-externalization.ps1` | `state externalization: PASS` | 任意断言 FAIL |
 | `verify-secret-history.ps1` | `summary commits=<N> addedLines=<N> hits=0 commitsAffected=0` | `hits>0` |
 
@@ -385,7 +385,7 @@ Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.3.0 $skillDir
 #   把本目录拷到 $skillDir（= CODEX_HOME 或 ~/.codex 下的 skills/patrol-scaffold）
 ```
 
-安装后先跑 §1.2 的 dry-run：`due=3/3` 才算装好。跑不通先查 pwsh 7 与路径，不要先读架构。
+安装后先跑 §1.2 的 dry-run：`due=1/3 disabled=2` 才算装好。跑不通先查 pwsh 7 与路径，不要先读架构。
 
 目录里**没有** `state/`、`downloads/`、`reports/`、`memory/`——它们分别是运行态、产出与记忆库，
 首次运行自动创建。这也意味着**升级时不能拿发布包覆盖它们**。
@@ -490,7 +490,7 @@ pwsh -NoProfile -File <repo>\tests\verify-install-drift.ps1 `
 
 ## 5. SKIP 政策：什么算阻塞发布，什么不算
 
-`bitable` / `tencent-docs` 在无凭据环境长期是 SKIP。**本版结论：SKIP 不阻塞 v0.2.0**，理由与边界如下。
+`bitable` / `tencent-docs` 在无凭据环境长期是 SKIP。**本版结论：SKIP 不阻塞 v0.3.0**，理由与边界如下。
 
 ### 5.1 SKIP 到底跳过了什么
 
@@ -508,14 +508,17 @@ pwsh -NoProfile -File <repo>\tests\verify-install-drift.ps1 `
 
 | provider | 无凭据下已验证 | 缺口 | 本仓离线补偿 |
 |---|---|---|---|
-| `bitable` | 描述文件 + 模块 + 4 个函数存在 + 装配 | 真实写回（本轮只读）；字段长期漂移监控 | 有：`tests/verify-bitable-live.ps1` 默认跑分页边界 + `lark-cli` 非零退出（6 条断言，live 段 SKIP）；`-Live` 可真读方向表 78 行并逐行归一。`tests/verify-bitable-adapter.ps1` 是本地业务扩展，`.gitignore` 已排除，不随包分发 |
+| `bitable` | 描述文件 + 模块 + 4 个函数存在 + 装配 | 真实写回（0.3.0 已实跑：专用演练表 A/B，见 §5.6）；字段长期漂移监控 | 有：`tests/verify-bitable-live.ps1` 默认跑分页边界 + `lark-cli` 非零退出（6 条断言，live 段 SKIP）；`-Live` 可真读方向表 78 行并逐行归一。`tests/verify-bitable-adapter.ps1` 是本地业务扩展，`.gitignore` 已排除，不随包分发 |
 | `tencent-docs` | 同上（3 个函数） | 真实鉴权、真实分页边界、列标题与视图名 | 有：`tests/verify-tencent-docs-adapter.ps1` 用本地 mock HTTP 服务覆盖 2 页读取、归档行过滤、字段映射、epoch 转 ISO、镜像写回（14 条断言全绿） |
 
-### 5.3 为什么不为真跑凭据阻塞 v0.2.0
+### 5.3 为什么不为真跑凭据阻塞 v0.3.0
 
-1. **本版没有改动这两家的代码**：0.2.0 的变更是契约层 / 注册 / 新增 `csv-file` 与 `command` / 门禁，
-   `scripts/BitAbleAdapter.ps1`、`scripts/tencent-docs-adapter.ps1`、两份描述文件均未改。用未改动的
-   代码去要求新增凭据实跑，验证的是环境而不是发布内容。
+1. **本版改的是写回侧，读侧一行未动**：0.3.0 动了 `scripts/BitAbleAdapter.ps1` 的**写回**函数
+   （`Sync-BitableRoundResult` 增 `Target` 参数与目标一致性闸门）与 `adapters/bitable.adapter.json` 的
+   `optional.syncBack.args`；而**读侧**（`Get-PatrolItems` / `Convert-BitableRowToItem`）、归一函数
+   `ConvertTo-PatrolItem`、装配层 `scripts/patrol-provider.ps1`、`scripts/tencent-docs-adapter.ps1` **均未改**。
+   读侧未改 → 读侧既有离线 harness 继续等价；写回侧由 `tests/verify-bitable-writeback.ps1`（40 条离线断言）
+   ＋一次受控实跑（专用演练表 + 最小权限，见 §5.6）覆盖——**不需要**真方向表的凭据。
 2. **凭据不能进 CI / 不能进仓**：本仓的安全底线是「密钥只从环境变量或仓外文件读、仓内不得出现明文」
    （`tests/verify-no-secrets.ps1` 是硬门禁）。为一次版本验收引入仓库 secret，等于用发布流程破坏
    自己刚立的安全约束。
@@ -539,9 +542,28 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1 -Provider tencent-docs
 
 出现下列任一情况，SKIP 就变成阻塞，必须先补离线 harness 或做一次受控实跑再发版：
 
-- 本版改动了该 provider 的模块、描述文件或它依赖的装配层/归一函数；
+- **读侧**改动了该 provider 的模块、描述文件的 `listItems` / `resolveName` / 三槽契约，或它依赖的装配层 / 归一函数
+  → **阻塞**（读路径变了，旧的离线 harness 不再等价）；
+- **只动写回侧**（`optional.syncBack` 及其 args）→ 按写回侧自己的闸门判：离线闸门全绿 **且** 有一次受控实跑
+  （专用演练表 + 最小权限）→ **不阻塞**；两者缺一才阻塞（2026-12-19 夜 0.3.0 即按此判：写回侧有离线闸门 + 演练表实跑，
+  见 §5.6）；
 - `verify-adapter-spec.ps1` 对该 provider 出现 `fail` / `S-*`（skip 意味着「连静态都没验完」）；
 - 该 provider 是本次发布的**卖点**（例如首版发布某家 provider）。
+
+### 5.6 本版的写回侧实跑留痕（0.3.0，2026-12-19 夜）
+
+专用演练表 `tblQPhdJ4oTCYFe2`（表名「写回演练-20261219」，5 行虚构数据）；**真方向表 `tbl2XGd8bO10NBY5` 零写入**。
+最小权限（user OAuth，只用 `base:record:update`），产物只落 `%TEMP%`，仓库不留运行时文件。
+
+| 实测项 | 命令要点 | 结果 |
+|---|---|---|
+| 目标错配被拦 | `-Target 'Vb6pb5SJ4aWpEpsqPxvcR5Tqnte/WRONG-TABLE' -Apply` | `exit 1`，点名「目标与配置里的真实目标不一致」，**零 lark-cli 调用**、账本文件未创建 |
+| 目标一致真落笔 | `-Target 'Vb6pb5SJ4aWpEpsqPxvcR5Tqnte/tblQPhdJ4oTCYFe2' -Apply` | `exit 0`、`[apply] ok`、账本 1 条（`writer=provider:bitable`） |
+| 账本损坏 fail-closed | 账本写 18 字节非法 JSON | `exit 2`，点名「账本不是合法 JSON（拒绝当空账处理）」，**零 lark-cli 调用** |
+| 换 stamp 内容未改 | 同一 digest 内容、只换 stamp | `unchanged=1`、`apply=0`、**零 lark-cli 调用**、账本 1 → 1 |
+
+逐条命令与输出原文见 `docs/bitable-writeback-live-drill-20261219.md` §6。写入的值与该行原值相同
+（`当前阶段=完成(dry-run)`），演练表内容前后未变。
 
 ---
 
