@@ -170,7 +170,8 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - **受控文件一律取自 HEAD blob**（`git cat-file blob`），不读工作区。理由不只是「用户的未提交改动」：
   `core.autocrlf=true` 的 Windows 上工作区是 CRLF，直接拷会让一行没改的文件在归档里与 HEAD 差换行符
   （2026-11-30 实测：8 个文件、解包后 `verify-install-drift` 报 `content … 仅换行符不同`，`checked=68 ok=60 fail=8`）。
-  现在有 `tracked-from-head` 逐条守住，同一份归档解包后自检是 `checked=77 ok=77 fail=0`。
+  现在有 `tracked-from-head` 逐条守住；**该次候选**（base `dfcb761`）的归档解包后自检是
+  `checked=77 ok=77 fail=0`——那是那次候选的实测值，不是当前值（受控文件数随 HEAD 增长，见 §1.1）。
 - 发布物结构：
 
 ```
@@ -361,11 +362,12 @@ sidecar %TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip.sha256
 打包时 git status --short：<clean>；sourced 81/81 受控文件取自 HEAD blob
 ```
 
-> **下一轮接手时**：本候选的 base commit `2bb6746` 不含新增的 `tests/verify-doc-commands.ps1`，
-> 所以 §2.3 表里那一行的「文件数」列写的是 **base commit 那棵树的 77**（`+本轮新增 … = 78`）——
-> §1.1 / §3.1 的「受控文件数」写的是 **78**（= `git ls-files` 77 + 本轮新增 1），两处口径不同是有意的：
-> 前者对拍「base commit 的树」，后者对拍「本轮发布物」。提交之后按新 HEAD 重打一次归档，
-> 并把 §2.3 的 base commit 与两处受控文件数一并更新（HEAD 一动 sha256 就变）。
+> **历史候选 base `2bb6746` 留下的口径差异（原理仍有效）**：那次候选的 base commit 不含新增的
+> `tests/verify-doc-commands.ps1`，所以 §2.3 表里那一行的「文件数」列写的是 **base commit 那棵树的 77**
+> （`+本轮新增 … = 78`），而当时 §1.1 / §3.1 的「受控文件数」写的是 **78**（= `git ls-files` 77 + 本轮新增 1）。
+> 两处口径不同是**有意的**：前者对拍「base commit 的树」，后者对拍「本轮发布物」——这条口径解释至今有效，
+> 每次新增文件后仍要按新 HEAD 重打归档，并把 §2.3 的 base commit 与两处受控文件数一并更新
+> （HEAD 一动 sha256 就变）。当前候选已推进到 **81**：§1.1 / §3.1 与 §2.3 最新候选行三处一致，不再有 77 / 78 的分叉。
 
 0.2.0 那次 12 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `archive-clean` / `archive-version` /
@@ -593,7 +595,7 @@ git push origin v0.3.0
 
 **归档随 tag 指向的 commit 走**：条目时间戳固定为 HEAD 提交时间，HEAD 一动 sha256 就变。
 所以发布要成对做：先定 tag 指向哪个 commit，再按那个 commit 重打一次归档，两边 sha256 才对得上。
-本轮实测（base `2bb6746`）的归档已另存 `_releases\patrol-scaffold-0.3.0-2bb6746\`，sha256 见 §2.3；
+该次候选（base `2bb6746`）的归档已另存 `_releases\patrol-scaffold-0.3.0-2bb6746\`，sha256 见 §2.3；
 若 tag 指向别的 commit，就按那个 commit 重打并补一行 §2.3，别拿别的 commit 的 sha256 去认。
 
 tag 名带 `v`、`VERSION` 不带 `v`，两者只差前缀，不要互相覆盖。

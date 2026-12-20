@@ -124,9 +124,10 @@
 
 ### Known limits
 
-- `bitable` 与 `tencent-docs` 在无凭据环境仍是 **SKIP**（0.3.0 未改 provider 面）：只验到描述文件 / 模块 /
-  槽位函数存在与装配，没有实跑真实 `list-items()`。SKIP = 没实跑，不是没检查。判据与恢复条件见
-  `docs/adapting-a-provider.md` §8 与 `docs/releasing.md` §5。
+- `bitable` 与 `tencent-docs` 在无凭据环境仍是 **SKIP**：只验到描述文件 / 模块 / 槽位函数存在与装配，
+  没有实跑真实 `list-items()`。0.3.0 改了 provider 的读侧（bitable 停跑 / 日程三态归一与 `scheduleState`）
+  与写回闸门（装配层新增只读能力槽 `optional.targetIdentity`），但**支持面没变**——谁 PASS 谁 SKIP 与 0.2.0 同。
+  SKIP = 没实跑，不是没检查。判据与恢复条件见 `docs/adapting-a-provider.md` §8 与 `docs/releasing.md` §5。
 - **写回路径现已离线可验，且在专用演练表上真跑过**：写回命令 / 目标表 / 列名 / 幂等 / 失败不记账由
   `tests/verify-bitable-writeback.ps1` 盖住（仓内 mock 助手顶替仓外依赖），另有 2026-12-19 夜在专用演练表
   （`tblQPhdJ4oTCYFe2`）上的真实写回 A/B 实测（目标错配被拦、目标一致真落笔、账本损坏 fail-closed、

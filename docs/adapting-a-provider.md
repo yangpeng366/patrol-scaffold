@@ -268,7 +268,7 @@ pwsh -NoProfile -File tests/verify-<name>-adapter.ps1          # fail=0
 
 ---
 
-## 8. 支持边界与 SKIP（0.2.0 实测）
+## 8. 支持边界与 SKIP（0.2.0 实测，0.3.0 复核）
 
 > 这一节回答两个常被混为一谈的问题：**「契约自测 PASS」到底证明了什么**，以及
 > **「bitable / tencent-docs 一直 SKIP，能不能发版」**。发布政策全文见 `docs/releasing.md` §5。
@@ -316,9 +316,15 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1 -Provider bitable
 
 本版把 SKIP 判为**不阻塞**，理由三条，都可核：
 
-1. **本版没改这两家的代码**：0.2.0 的变更是契约层、注册、新增 `csv-file` / `command` 与门禁；
-   `BitAbleAdapter.ps1` / `tencent-docs-adapter.ps1` / 两份描述文件均未改动。拿未改动的代码要求
-   新增凭据实跑，验的是环境不是发布内容。
+1. **0.3.0 确实改了这两家，但按发布政策尚不阻塞**：0.3.0 动了 `adapters/bitable.adapter.json`、
+   `scripts/BitAbleAdapter.ps1`（读侧停跑 / 日程三态归一、`scheduleState`）、`scripts/tencent-docs-adapter.ps1`（1 行）
+   与装配层 `scripts/patrol-provider.ps1`（写回侧新增只读能力槽 `optional.targetIdentity`）。按下方
+   「下一次发布时」那条政策（provider 的模块、描述文件，或它依赖的装配层 / 归一函数被改动），这本就**该算阻塞**；
+   之所以仍判为不阻塞，是因为两项前置条件已满足：① **读侧有离线对拍 harness**
+   （`tests/verify-item-parity-e2e.ps1` 等，逐字段与兄弟仓 dsh-patrol 对拍）；② **写回侧有离线闸门**
+   （`tests/verify-writeback-plan.ps1` §12 与 `tests/verify-bitable-writeback.ps1`），且 2026-12-19 在**专用演练表**
+   `tblQPhdJ4oTCYFe2` 上做过真实写回 A/B 实测（记见 `CHANGELOG.md` 的 Known limits）。要说清的是：
+   **演练表不是真方向表** `tbl2XGd8bO10NBY5`——真方向表至今零写入。
 2. **凭据不能进仓 / 不能进 CI**：密钥卫生是硬门禁（`verify-no-secrets.ps1`），为一次验收引入仓库
    secret 等于用发布流程破坏自己刚立的安全约束。
 3. **收益可被离线手段替代**：`tencent-docs` 的真实代码路径已有 mock 服务覆盖；`bitable` 的读侧也已有

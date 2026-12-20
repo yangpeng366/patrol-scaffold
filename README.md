@@ -6,7 +6,7 @@
 
 可复用、供应商无关的「定时巡检」（scheduled patrol）脚手架（Codex skill / agent skill）——
 给「周期性读一张任务表 → 给每行派一段有界 agent 工作 → 幂等（idempotent）回写 → 摘要入库 →
-看门狗自愈」这类 recurring 需求的人：换数据源只改适配器（飞书 Bitable / 腾讯文档智能表格 / CSV /
+看门狗自愈」这类 recurring 需求的人：换数据源只改适配器（飞书多维表格 Bitable / 腾讯文档智能表格 / CSV /
 命令输出 / 本地 JSON），调度器、worker、回写、看门狗整条链路原样复用。
 
 **版本：0.3.0**（2026-12-20）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
@@ -124,7 +124,12 @@ dsh-patrol 的 `src/core/schedule.ts`，本仓只消费不另立一份（`script
 三态**只贴标签，不改调度口径**：上表里 `stopped` 与 `unset` 同样不进 due，区别在日志与写回计划里分得出
 「被停掉」与「被忘了」。
 
-## Provider 支持边界（0.2.0 实测，0.3.0 未改 provider 面）
+## Provider 支持边界（0.2.0 实测，0.3.0 复核：支持面未变，provider 层已改）
+
+**0.3.0 确实改了 provider 层**：读侧（`scripts/BitAbleAdapter.ps1` 的停跑 / 日程三态归一与 `scheduleState`，
+连同 `adapters/bitable.adapter.json`）与写回侧（装配层 `scripts/patrol-provider.ps1` 新增只读能力槽
+`optional.targetIdentity`）都动了，`scripts/tencent-docs-adapter.ps1` 也有 1 行改动。
+**下表的支持面没变**——五家里谁 PASS 谁 SKIP 与 0.2.0 同；变的是 provider 内部实现。
 
 | provider | kind | 凭据 / 网络 | 契约自测 | 本仓离线覆盖 | 写回行为 |
 |---|---|---|---|---|---|
