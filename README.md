@@ -4,6 +4,8 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/yangpeng366/patrol-scaffold/verify.yml?branch=main)](https://github.com/yangpeng366/patrol-scaffold/actions/workflows/verify.yml)
 [![skills.sh](https://skills.sh/b/yangpeng366/patrol-scaffold)](https://skills.sh/yangpeng366/patrol-scaffold)
 
+A provider-agnostic agent skill for recurring "read a task table → dispatch one bounded job per row → write results back idempotently → emit a digest" work: the scheduler, worker, write-back and watchdog ship as one reusable chain, and switching the data source (Feishu/Lark Bitable, Tencent Docs smart sheets, CSV, command output, local JSON) means adding one adapter file instead of rebuilding the pipeline.
+
 可复用、供应商无关的「定时巡检」（scheduled patrol）脚手架（Codex skill / agent skill）——
 给「周期性读一张任务表 → 给每行派一段有界 agent 工作 → 幂等（idempotent）回写 → 摘要入库 →
 看门狗自愈」这类 recurring 需求的人：换数据源只改适配器（飞书多维表格 Bitable / 腾讯文档智能表格 / CSV /
@@ -11,6 +13,9 @@
 
 **版本：0.3.0**（2026-12-20）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
 [`docs/releasing.md`](docs/releasing.md)；版本事实源是 [`VERSION`](VERSION)。
+
+**发布节奏**：minor 版随功能批发布（新增 provider / 新增能力槽 / 新增门禁即 minor，见 [`docs/releasing.md`](docs/releasing.md) §0）；
+每版必有 `v<version>` tag、GitHub Release、zip 归档附件与对应 sha256（归档内另有逐文件 `SHA256SUMS.txt`），门禁不全绿不打 tag。
 
 从一套在用的飞书巡检定时任务系统抽象而来。核心洞察：整套巡检链路里只有最顶层的
 「数据源适配器」认识厂商（飞书 Bitable / 腾讯文档智能表格 / Sheets / 本地 JSON），
@@ -55,6 +60,21 @@ Codex / Claude Code / Cursor / OpenCode 等 agent 直接调用。手动归档安
 - **不是「装上就连生产」**：无凭据时 `bitable` / `tencent-docs` 是 **SKIP 而非 PASS**；真表落笔另走
   专用演练表 + 人工批准流程（见 [`docs/bitable-writeback-drill.md`](docs/bitable-writeback-drill.md)）。
 
+## Roadmap
+
+- **已发布：v0.3.0（2026-12-20）**——`巡检间隔 = 0` 从「每轮到期」改为「停跑」；跨仓对拍新增语义面（`intervalMin` 的说明文字两仓必须逐字一致，
+  不同即 FAIL）；写回层 `-Target` 必填、落笔时与真实目标逐字比对，preview 档也先核对（新增只读能力槽 `optional.targetIdentity`）；
+  停跑行在写回计划里归 `parked`（不进 apply、不生成幂等键、不入账本）；归一层产出 `scheduleState` 日程三态（`set` / `stopped` / `unset`）；
+  新增 `tests/verify-doc-commands.ps1`，把文档里的命令示例与脚本 `param()` 钉成同源。逐条见 [`CHANGELOG.md`](CHANGELOG.md) 的 `## [0.3.0]` 节。
+- **在做**：兄弟仓 `dsh-patrol` 已发 v0.2.0（tag `v0.2.0`；日程三态可分 + 写回持久幂等账本 + 人工写回 `--force` 逃生口）。写回侧的重复写回已由持久账本消解，
+  重复派活的去重持久化仍在推进（兄弟仓侧在补持久派活账本；引擎内 `dispositions` 至今是进程内 Map，重启即清空）——
+  现状与未结口子见 [`docs/cross-repo-writeback-parity.md`](docs/cross-repo-writeback-parity.md)。
+- **待拍板**：`docs/multi-provider-assembly-proposal.md`（一轮装配多个 provider）——待拍的是轮次层要不要引入「行级 provider 归属」，
+  建议方案 A（装配层与 item 契约零改动）；另有 `docs/cross-repo-writeback-parity.md` 台账里仍开着的口子：重复派活持久去重、
+  人工写回路径记账本、本仓 `stopped` / `unset` 分两态、本仓写回层补 `--force` 逃生口、兄弟仓 Trigger 指纹加 provider / target（P3）。
+  其余三份提案（`docs/parked-writeback-proposal.md`、`docs/parked-writeback-plan-a-checklist.md`、`docs/writeback-target-preview-proposal.md`）
+  已拍板并照单施工，不是待拍板项。
+
 ## 七层架构（只有第 1 层认识厂商）
 
 1. **Source Adapter** — 读行数据为统一 item 结构（可换 provider）
@@ -91,7 +111,7 @@ pwsh -File patrol-loop.ps1 -TasksFile sample-tasks.json -Once -DryRun
 `bitable` / `tencent-docs` 无凭据时为 SKIP 而非 FAIL）；`due=1/3 disabled=2`（`sample-tasks.json`
 里 demo-A / demo-C 的 `intervalMin=0` 是**停跑行**，只有 demo-B 到期），一个 worker 完成，
 运行态落 `state/patrol-state.json`（**源文件只读，不被回写**），digest 落在
-`downloads/patrol-<ts>.json|.md`。立即重跑：`due=0/3 disabled=2`（证 per-row interval 过滤生效）。
+`scripts/downloads/patrol-<ts>.json|.md`。立即重跑：`due=0/3 disabled=2`（证 per-row interval 过滤生效）。
 
 > 版本更新后先跑这条链路再谈别的：`due=1/3 disabled=2` 是「装好了」的硬信号——
 > `due` 数对得上、`disabled` 数也对得上，才说明调度层读懂了这一版的分档语义。

@@ -273,3 +273,25 @@ pwsh -NoProfile -File tests/verify-install-sync.ps1              # 安装同步�
 **分歧（刻意）**：布尔值。dsh 的 `Number(true) = 1` 会把 `true` 当成 1 分钟间隔；本仓调度层把布尔按「没给」
 处理（停跑），所以标签也判 `unset`——免得出现「标签说在跑、调度层却停跑」的自相矛盾。真实表里
 「巡检间隔(分钟)」是数字列，碰不到这个分歧。
+
+### 7.7 发布、安装与文档口径（实测）
+
+**症状**：文档里写 digest 落在 `downloads/`，实跑却找不到；真位置是 `scripts/downloads/`。
+**原因**：`scripts/patrol-loop.ps1` 的 `$OutDir = Join-Path $PSScriptRoot 'downloads'`，`$PSScriptRoot` 是 `scripts/`，不是仓根。
+**对策**：写落盘路径时一律写全相对路径（README.md 与 SKILL.md 均已对齐为 `scripts/downloads/…`；本条留作症状记录，免得再写少一层）。复现：`rg -n 'OutDir' scripts/patrol-loop.ps1`
+
+**症状**：README 首屏写着 0.3.0，GitHub 上最后一个 Release 还是 0.2.0，`/releases/latest` 指错版本。
+**原因**：打 tag 与建 Release 是两步，前者不会自动产生后者；徽章若是 `github/v/release`（latest）就会与正文版本矛盾。
+**对策**：发版清单里把「打 tag」和「建 Release + 挂附件」当成一对。复现：`gh release list` 与 `Invoke-WebRequest https://github.com/yangpeng366/patrol-scaffold/releases/latest` 看最终落到哪个 tag。
+
+**症状**：§2.3 表里最后一行写的 sha256，对不上要发的那个 tag 的归档。
+**原因**：归档条目时间戳固定为 HEAD 提交时间，**HEAD 一动 sha256 就变**；连打几轮候选后表里的 base 与最终 tag 指向的 commit 不同。
+**对策**：先定 tag 指向哪个 commit，再按那个 commit 重打一次归档，然后补一行 §2.3。复现：`git ls-remote --tags origin` 对 `docs/releasing.md` §2.3 末行的 base。
+
+**症状**：工作区里一切正常，装出来的 skill 却缺文件 / 内容漂移 / 带 BOM。
+**原因**：受控文件一律取自 HEAD blob，工作区的 CRLF（`core.autocrlf=true`）与未提交改动都不进发布物。
+**对策**：装完先跑 `pwsh -NoProfile -File tests/verify-install-drift.ps1 -InstalledPath <安装目录>`；它会逐条点名缺文件 / 内容漂移 / BOM / 多余文件。复现：同一条命令（本机已装副本实测 `missing=13` / `content=20` / `RESULT: FAIL`）。
+
+**症状**：`npx skills add <repo>` 报 engines 错，装不上。
+**原因**：`skills` CLI 的 `engines` 要求 node ≥ 22.20（本机 node 22.22.3 通过）。
+**对策**：node 版本不达标时改走手动归档安装（README §安装、升级与打包 里的 `Expand-Archive` + `Copy-Item` 三步）。复现：`node --version`（本机 v22.22.3 ≥ 22.20；本机 npx 不在 PATH，`npx skills add` 那条如实记 SKIP）。
