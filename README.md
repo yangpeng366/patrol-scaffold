@@ -382,7 +382,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 
 ## License
 
-MIT — 见 [LICENSE](LICENSE)。
+MITNC-1.0 — 见 [LICENSE](LICENSE)。
 
 ---
 
