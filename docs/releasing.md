@@ -233,11 +233,24 @@ Get-Content SHA256SUMS.txt | ForEach-Object {
 | 2026-12-19 | 0.3.0 | `2bb6746` | 77（+本轮新增 `tests/verify-doc-commands.ps1` = 78；+`SHA256SUMS.txt` = 79 条目） | `_releases\patrol-scaffold-0.3.0-2bb6746\`（已另存持久副本） | 432722 | `834facd0` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-20 | 0.3.0 | `e8d0983` | 81（+`SHA256SUMS.txt` = 82 条目） | `%TEMP%\patrol-scaffold-release\patrol-scaffold-0.3.0.zip`（未另存持久目录） | 478164 | `07215cd1` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 | 2026-12-20 | 0.3.0 | `2831fcb` | 81（+`SHA256SUMS.txt` = 82 条目） | `_releases\patrol-scaffold-0.3.0-2831fcb\`（已另存持久副本） | 468496 | `10123df7` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
+| 2026-12-26 | 0.4.0 | `67d4418` | 81（+`SHA256SUMS.txt` = 82 条目） | `_releases\patrol-scaffold-0.4.0-67d4418\`（已另存持久副本） | 476376 | `f75c9ba4` | 同机连跑两次 sha256 相同 | `PASS`（13/13 verify ok） |
 
-> **读这张表的人请先看这一条**：本表记的是**历次候选归档**，而**本次发布（v0.3.0）的归档行是打 tag 之后才补的**——
-> 文件不可能包含自己的哈希（补进去哈希就变了）。所以 **tag `v0.3.0` 的发布归档对应本表最后一行**（base 与哈希见该行）；
-> **这一行在 main 上**，tag `v0.3.0` 内的副本里看不到（tag 内的最后一行仍是更早的历史候选）。
+> **读这张表的人请先看这一条**：本表记的是**历次候选归档**，而**本次发布（v0.4.0）的归档行是打 tag 之后才补的**——
+> 文件不可能包含自己的哈希（补进去哈希就变了）。所以 **tag `v0.4.0` 的发布归档对应本表最后一行**
+> （base commit `67d4418`、sha256 前 8 位 `f75c9ba4`）；**这一行在 main 上**，tag `v0.4.0` 内的副本里
+> 看不到（tag 内的最后一行仍是更早的历史候选）。
 > 拿到附件想对号，看附件旁的 `.zip.sha256` sidecar；跨机器比对内容用包内 `SHA256SUMS.txt`（见 §2.2）。
+
+**0.4.0 候选（2026-12-26，base commit `67d4418`）**：本版只动写回层与文档，受控文件仍是 81 份。
+13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
+`archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` /
+`archive-version` / `user-changes-out` / `artifact-secrets`（`pass=8 fail=0 skip=2 hits=0`）。
+
+```
+sha256  f75c9ba4b96da66e8822f9c00da1976c731d8b754562daab488d0f1145b565d7
+sidecar _releases\patrol-scaffold-0.4.0-67d4418\patrol-scaffold-0.4.0.zip.sha256
+打包时 git status --short：<clean>；sourced 81/81 受控文件取自 HEAD blob
+```
 
 0.3.0 第一次候选（base commit `1d2be7d`，2026-11-30）13 项 verify 全 `ok`：`version` / `changelog` / `no-runtime-files` / `adapter-modules` / `manifest` /
 `archive-paths` / `archive-manifest` / `archive-hashes` / `tracked-from-head` / `archive-clean` / `archive-version` /
