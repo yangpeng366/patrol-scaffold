@@ -1,6 +1,6 @@
 # patrol-scaffold
 
-[![v0.3.0](https://img.shields.io/github/v/tag/yangpeng366/patrol-scaffold.svg)](https://github.com/yangpeng366/patrol-scaffold/releases/tag/v0.3.0)
+[![v0.4.0](https://img.shields.io/github/v/tag/yangpeng366/patrol-scaffold.svg)](https://github.com/yangpeng366/patrol-scaffold/releases/tag/v0.4.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/yangpeng366/patrol-scaffold/verify.yml?branch=main)](https://github.com/yangpeng366/patrol-scaffold/actions/workflows/verify.yml)
 [![skills.sh](https://skills.sh/b/yangpeng366/patrol-scaffold)](https://skills.sh/yangpeng366/patrol-scaffold)
 
@@ -11,7 +11,7 @@ A provider-agnostic agent skill for recurring "read a task table → dispatch on
 看门狗自愈」这类 recurring 需求的人：换数据源只改适配器（飞书多维表格 Bitable / 腾讯文档智能表格 / CSV /
 命令输出 / 本地 JSON），调度器、worker、回写、看门狗整条链路原样复用。
 
-**版本：0.3.0**（2026-12-20）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
+**版本：0.4.0**（2026-12-26）| 变更见 [`CHANGELOG.md`](CHANGELOG.md) | 发布 / 打包 / 安装升级见
 [`docs/releasing.md`](docs/releasing.md)；版本事实源是 [`VERSION`](VERSION)。
 
 **发布节奏**：minor 版随功能批发布（新增 provider / 新增能力槽 / 新增门禁即 minor，见 [`docs/releasing.md`](docs/releasing.md) §0）；
@@ -62,6 +62,9 @@ Codex / Claude Code / Cursor / OpenCode 等 agent 直接调用。手动归档安
 
 ## Roadmap
 
+- **已发布：v0.4.0（2026-12-26）**——写回层新增 `-Force`，人工确需写停跑行时可显式放行（默认档行为一字未改）；
+  `scheduleState` 三态标签（`set` / `stopped` / `unset`）从归一层进 digest 与写回计划，plan 逐行保留两态之别；
+  另订正 14 处文档口径。逐条见 [`CHANGELOG.md`](CHANGELOG.md) 的 `## [0.4.0]` 节。
 - **已发布：v0.3.0（2026-12-20）**——`巡检间隔 = 0` 从「每轮到期」改为「停跑」；跨仓对拍新增语义面（`intervalMin` 的说明文字两仓必须逐字一致，
   不同即 FAIL）；写回层 `-Target` 必填、落笔时与真实目标逐字比对，preview 档也先核对（新增只读能力槽 `optional.targetIdentity`）；
   停跑行在写回计划里归 `parked`（不进 apply、不生成幂等键、不入账本）；归一层产出 `scheduleState` 日程三态（`set` / `stopped` / `unset`）；
@@ -316,8 +319,8 @@ $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.c
 $skillDir  = Join-Path $codexHome 'skills\patrol-scaffold'
 
 # 新装：从发布归档（或 skill-installer / 直接拷目录，三种等价）
-Expand-Archive -LiteralPath patrol-scaffold-0.3.0.zip -DestinationPath $env:TEMP\rel
-Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.3.0 $skillDir
+Expand-Archive -LiteralPath patrol-scaffold-0.4.0.zip -DestinationPath $env:TEMP\rel
+Copy-Item -Recurse -Force $env:TEMP\rel\patrol-scaffold-0.4.0 $skillDir
 
 # 装完先证「装对了」：安装目录 vs 本仓 HEAD 逐文件 SHA256
 #   （缺文件 / 内容漂移 / BOM / 多余源码文件 / 不可读 → exit 1 并点名；运行时产物不算漂移也不删）
@@ -340,7 +343,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 
 ## 文件
 
-- `VERSION` — 版本唯一事实源（`0.3.0`，无 `v` 前缀；tag 才带 `v`）
+- `VERSION` — 版本唯一事实源（`0.4.0`，无 `v` 前缀；tag 才带 `v`）
 - `CHANGELOG.md` — 变更说明（Added / Changed / Fixed / Known limits，按版本分节）
 - `docs/releasing.md` — 发布手册：十道本地门禁与期望输出、打包与归档校验、安装后自检（§3.1）、安装 / 升级 / 回滚、SKIP 政策
 - `scripts/build-release.ps1` — 可复现打包 + 归档自证（清单 / 逐条哈希 / 禁入模式 / HEAD-blob 排除用户改动 / 产物密钥扫描）

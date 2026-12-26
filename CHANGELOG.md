@@ -9,6 +9,41 @@
 
 （暂无未发布条目；最新已发布版本见下方。）
 
+## [0.4.0] - 2026-12-26
+
+主题：**人工写回有了逃生口，日程三态不再被压平成一档**。0.3.0 把「停跑行不该被写回」落成
+`parked` 一档，本轮补上当初就写明、一直开着的两件：一是写回层加 `-Force`，人工确需写停跑行时可
+显式放行（**默认档行为一字未改**）；二是 `scheduleState` 三态标签（`set` / `stopped` / `unset`）
+从归一层一路进 digest 与写回计划，plan 逐行保留 `stopped` 与 `unset` 之别。
+
+### Added
+
+- **写回层新增 `-Force`：人工显式放行停跑 / 未填行。** 缺省行为一字未改——停跑行仍归 `parked`，
+  不进 apply、不进 pending、不生成幂等键、不入账本；只有 `-Apply -Force` 同时给出时，停跑行才进 apply，
+  并照常生成幂等键、记入账本。写回计划新增 `force` 字段与逐行 `scheduleState` 标签，摘要行同步打印
+  `force=` 与 `schedule=`。
+- **`scheduleState` 进 digest 投影**：归一层的日程三态标签现在随 digest 落盘
+  （`scripts/patrol-loop.ps1` 的 items 投影），写回计划据此区分 `stopped`（有人写了 0）与
+  `unset`（这一格没人写）。
+- **跨仓口径对齐**：本仓与兄弟仓 `dsh-patrol` 的「停跑不写回」两仓都做全——兄弟仓 CLI 用
+  `--force`，本仓 PowerShell 用 `-Force`；命名不同、语义相同，逐条见
+  [`docs/cross-repo-writeback-parity.md`](docs/cross-repo-writeback-parity.md) §5。
+
+### Changed
+
+- **文档口径与实现对齐（本轮 14 处订正）**：preview 档早已经只读能力槽 `optional.targetIdentity` 核对
+  `-Target`（不一致 `exit 2`、不出计划），两处仍写「preview 不校验 target」的旧句已订正；
+  `docs/releasing.md` §5.3「0.3.0 读侧一行未动」与源码相反（读侧确实增了 `scheduleState` 三态）已改正；
+  陈旧断言数按实测改回（28 → 40、6 → 34、51 → 73）。
+- **`docs/bitable-writeback-live-drill-20261219.md` 补一条订正**：原文保留 2026-12-19 演练当时的
+  现场口径，另起一行注明该口径此后已改。
+
+### Known limits
+
+- **真方向表的真实写回仍未实测**（需专用演练表 + 人工批准 + `base:record:update` 权限）；专用演练表的
+  A/B 实测记录在 `docs/bitable-writeback-live-drill-20261219.md`。
+- **`-Force` 只放行人工写回这一道门**，不改自动轮次的调度口径（停跑行照旧不派发）。
+
 ## [0.3.0] - 2026-12-20
 
 主题：**从「0.2.0 已合入但没发出去」到「0.3.0 候选归档可复核」**。0.2.0 之后的改动一直堆在 Unreleased

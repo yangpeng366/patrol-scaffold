@@ -1,4 +1,4 @@
-# 发布与安装（v0.3.0）
+# 发布与安装（v0.4.0）
 
 > 本仓没有 `package.json`，也没有编译步骤：**发布物 = 仓库受控文件的 zip 归档**。
 > 因此发布流程只有三件事：改版本、跑门禁、打包并自证。本文是这条流程的唯一操作手册；
@@ -10,9 +10,9 @@
 
 | 事实源 | 形态 | 谁改 |
 |---|---|---|
-| `VERSION` | 单行 `0.3.0`（`x.y.z`，无 `v` 前缀） | 发布人，每次发布一处 |
-| `CHANGELOG.md` | `## [0.3.0] - 2026-11-30` 一节 | 发布人，与 VERSION 同步 |
-| git tag | `v0.3.0`（带 `v`） | **维护者验收后手工打**，脚本不 tag、不 push |
+| `VERSION` | 单行 `0.4.0`（`x.y.z`，无 `v` 前缀） | 发布人，每次发布一处 |
+| `CHANGELOG.md` | `## [0.4.0] - 2026-12-26` 一节 | 发布人，与 VERSION 同步 |
+| git tag | `v0.4.0`（带 `v`） | **维护者验收后手工打**，脚本不 tag、不 push |
 
 `VERSION` 是唯一事实源：`scripts/build-release.ps1 -Version <x.y.z>` 只做一致性确认，
 值不同直接失败——不允许用命令行参数偷偷改版本。
@@ -113,12 +113,12 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-command-adapter.ps1` | `summary pass=45 fail=0` | `fail>0` |
 | `verify-bitable-live.ps1` | `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，默认离线档只跑自测；skip 是那一段） | `fail>0`（缺凭据只 SKIP，不算红） |
 | `verify-disabled-scheduling.ps1` | `summary pass=32 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
-| `verify-writeback-plan.ps1` | `summary pass=70 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-writeback-plan.ps1` | `summary pass=73 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-gate-claims.ps1` | `summary pass=20 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-commands.ps1` | `summary pass=10 fail=0` + `RESULT: PASS` | `fail>0`（文档里的命令示例用了脚本 `param()` 不接受的参数即红，点名 `file:line`） |
 | `verify-interval-zero-claims.ps1` | `summary pass=38 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-scan-scope-selfproof.ps1` | `summary pass=19 fail=0` + `RESULT: PASS` | `fail>0` |
-| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass32 / writeback-plan=pass70 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
+| `verify-gate-claim-counts.ps1` | 末尾 `measured  : doc-gate=pass20 / interval-zero=pass38 / scan-scope=pass19 / disabled-scheduling=pass32 / writeback-plan=pass73 / command-adapter=pass45` + `RESULT: PASS` | 任一文档断言数与实测不等（点名 `file:line`）、或任一闸门 `RESULT: FAIL` |
 | `verify-decision-prompt.ps1` | `summary pass=27 fail=0` | `fail>0` |
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
 | `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
@@ -544,16 +544,16 @@ pwsh -NoProfile -File <repo>\tests\verify-install-drift.ps1 `
 
 | provider | 无凭据下已验证 | 缺口 | 本仓离线补偿 |
 |---|---|---|---|
-| `bitable` | 描述文件 + 模块 + 4 个函数存在 + 装配 | 真实写回（0.3.0 已实跑：专用演练表 A/B，见 §5.6）；字段长期漂移监控 | 有：`tests/verify-bitable-live.ps1` 默认跑分页边界 + `lark-cli` 非零退出（6 条断言，live 段 SKIP）；`-Live` 可真读方向表 78 行并逐行归一。`tests/verify-bitable-adapter.ps1` 是本地业务扩展，`.gitignore` 已排除，不随包分发 |
+| `bitable` | 描述文件 + 模块 + 4 个函数存在 + 装配 | 真实写回（0.3.0 已实跑：专用演练表 A/B，见 §5.6）；字段长期漂移监控 | 有：`tests/verify-bitable-live.ps1` 默认跑分页边界 + `lark-cli` 非零退出（34 条断言 + 1 SKIP，live 段 SKIP）；`-Live` 可真读方向表 78 行并逐行归一。`tests/verify-bitable-adapter.ps1` 是本地业务扩展，`.gitignore` 已排除，不随包分发 |
 | `tencent-docs` | 同上（3 个函数） | 真实鉴权、真实分页边界、列标题与视图名 | 有：`tests/verify-tencent-docs-adapter.ps1` 用本地 mock HTTP 服务覆盖 2 页读取、归档行过滤、字段映射、epoch 转 ISO、镜像写回（14 条断言全绿） |
 
 ### 5.3 为什么不为真跑凭据阻塞 v0.3.0
 
-1. **本版改的是写回侧，读侧一行未动**：0.3.0 动了 `scripts/BitAbleAdapter.ps1` 的**写回**函数
+1. **0.3.0 写回侧与读侧都改了**：写回侧动了 `scripts/BitAbleAdapter.ps1` 的**写回**函数
    （`Sync-BitableRoundResult` 增 `Target` 参数与目标一致性闸门）与 `adapters/bitable.adapter.json` 的
-   `optional.syncBack.args`；而**读侧**（`Get-PatrolItems` / `Convert-BitableRowToItem`）、归一函数
-   `ConvertTo-PatrolItem`、装配层 `scripts/patrol-provider.ps1`、`scripts/tencent-docs-adapter.ps1` **均未改**。
-   读侧未改 → 读侧既有离线 harness 继续等价；写回侧由 `tests/verify-bitable-writeback.ps1`（40 条离线断言）
+   `optional.syncBack.args`；**读侧也动了**——`Get-BitableRowValue` 与装配层 `scripts/patrol-provider.ps1` 增 `scheduleState` 日程三态标签，
+   `scripts/tencent-docs-adapter.ps1` 读侧 `intervalMin` 默认值由 60 改为 0（0/空 = 停跑，与调度层口径一致）。
+   读侧变化由跨仓动态对拍（`tests/verify-item-parity-e2e.ps1` 逐字段相等）兜住；写回侧由 `tests/verify-bitable-writeback.ps1`（40 条离线断言）
    ＋一次受控实跑（专用演练表 + 最小权限，见 §5.6）覆盖——**不需要**真方向表的凭据。
 2. **凭据不能进 CI / 不能进仓**：本仓的安全底线是「密钥只从环境变量或仓外文件读、仓内不得出现明文」
    （`tests/verify-no-secrets.ps1` 是硬门禁）。为一次版本验收引入仓库 secret，等于用发布流程破坏
@@ -606,8 +606,8 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1 -Provider tencent-docs
 ## 6. 打 tag 与发布（维护者手工，脚本不做）
 
 ```bash
-git tag -a v0.3.0 -m "patrol-scaffold 0.3.0"
-git push origin v0.3.0
+git tag -a v0.4.0 -m "patrol-scaffold 0.4.0"
+git push origin v0.4.0
 ```
 
 前提：§1 门禁全绿 + §2 归档 `RESULT: PASS` + `git status --short` 只剩**已知**改动。

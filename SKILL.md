@@ -7,7 +7,7 @@ Runtime: both `verify-adapter-spec.ps1` and `adapter-contract-test.ps1` require 
 (`pwsh`). They are UTF-8 without BOM; Windows PowerShell 5.1 decodes them as ANSI and fails
 to parse. Judge reds by pwsh 7 only.
 
-Version: `0.3.0` (`VERSION` is the single source of truth; the git tag is `v0.3.0`).
+Version: `0.4.0` (`VERSION` is the single source of truth; the git tag is `v0.4.0`).
 Changelog in `CHANGELOG.md`; release / packaging / install / upgrade in `docs/releasing.md`.
 
 # patrol-scaffold Skill
@@ -172,7 +172,7 @@ to parse. Judge reds by pwsh 7 only.
 
 ## Files
 
-- `VERSION` - version single source of truth (`0.3.0`, no `v`; the git tag carries the `v`).
+- `VERSION` - version single source of truth (`0.4.0`, no `v`; the git tag carries the `v`).
 - `CHANGELOG.md` - Added / Changed / Fixed / Known limits per version; `0.2.0` also records
   which providers are only SKIP-covered.
 - `docs/releasing.md` - release procedure: the local gates (24) and their expected output, archive
