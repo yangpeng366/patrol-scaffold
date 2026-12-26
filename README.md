@@ -66,12 +66,13 @@ Codex / Claude Code / Cursor / OpenCode 等 agent 直接调用。手动归档安
   不同即 FAIL）；写回层 `-Target` 必填、落笔时与真实目标逐字比对，preview 档也先核对（新增只读能力槽 `optional.targetIdentity`）；
   停跑行在写回计划里归 `parked`（不进 apply、不生成幂等键、不入账本）；归一层产出 `scheduleState` 日程三态（`set` / `stopped` / `unset`）；
   新增 `tests/verify-doc-commands.ps1`，把文档里的命令示例与脚本 `param()` 钉成同源。逐条见 [`CHANGELOG.md`](CHANGELOG.md) 的 `## [0.3.0]` 节。
-- **在做**：兄弟仓 `dsh-patrol` 已发 v0.2.0（tag `v0.2.0`；日程三态可分 + 写回持久幂等账本 + 人工写回 `--force` 逃生口）。写回侧的重复写回已由持久账本消解，
-  重复派活的去重持久化仍在推进（兄弟仓侧在补持久派活账本；引擎内 `dispositions` 至今是进程内 Map，重启即清空）——
-  现状与未结口子见 [`docs/cross-repo-writeback-parity.md`](docs/cross-repo-writeback-parity.md)。
+- **兄弟仓已落地**：`dsh-patrol` 已有写回与派活两张持久账本；重复写回、**跨重启重复派活均已消解**。
+  派活判重键含 `kind|baseToken|tableId|triggerId`，表身份隔离键空间；仍开着的是插件路径同一轮重复派发、账本轮转、
+  入账失败后重派、人工 `patrol report` 不派活也不入派活账本。另有两仓强制旁路命名不同（兄弟仓 `--force`、本仓 `-Force`）、
+  日程标签粒度不同（本仓 `status` 仍归单档 `parked`，但 digest 与 plan 保留 `scheduleState` 区分 `stopped` / `unset`）、兄弟仓 Trigger 指纹加 provider / target 等差异；逐条见
+  [`docs/cross-repo-writeback-parity.md`](docs/cross-repo-writeback-parity.md)。
 - **待拍板**：`docs/multi-provider-assembly-proposal.md`（一轮装配多个 provider）——待拍的是轮次层要不要引入「行级 provider 归属」，
-  建议方案 A（装配层与 item 契约零改动）；另有 `docs/cross-repo-writeback-parity.md` 台账里仍开着的口子：重复派活持久去重、
-  人工写回路径记账本、本仓 `stopped` / `unset` 分两态、本仓写回层补 `--force` 逃生口、兄弟仓 Trigger 指纹加 provider / target（P3）。
+  建议方案 A（装配层与 item 契约零改动）；跨仓仍开口子的完整清单见 [`docs/cross-repo-writeback-parity.md`](docs/cross-repo-writeback-parity.md)。
   其余三份提案（`docs/parked-writeback-proposal.md`、`docs/parked-writeback-plan-a-checklist.md`、`docs/writeback-target-preview-proposal.md`）
   已拍板并照单施工，不是待拍板项。
 
@@ -133,14 +134,13 @@ pwsh -File patrol-loop.ps1 -TasksFile sample-tasks.json -Once -DryRun
 
 > 注意 `lastRun` 的「空」不等于停跑：`lastRun` 空 = 没跑过，仍然到期。停跑只看 `intervalMin`。
 >
-> 与兄弟仓 `dsh-patrol` 的差异是**刻意保留**的：它的 `src/mapping.ts::itemIsDue` 仍是
 > 与兄弟仓 `dsh-patrol` 的口径**已对齐**（2026-12-20 起）：它的 `src/mapping.ts::itemIsDue` 已改成
 > 「日程状态非 `set` 一律不派发」（`itemScheduleState(item) !== 'set'` → false），不再把 `0` 当
 > 「最短间隔」。两仓现在对「0 = 停跑」的说法一致，剩下的差异只在**标签粒度**：本仓归一层把
-> `stopped` 与 `unset` 一律压成 `intervalMin=0`（`scheduleState` 标签仍逐行产出，但 digest 投影里
-> 没有它），兄弟仓则分成两个 reason（`schedule-stopped` / `schedule-unset`）。逐条差异见
-> `docs/cross-repo-writeback-parity.md` 的「本仓与兄弟仓的剩余差异」。门禁
-> `tests/verify-disabled-scheduling.ps1` 只钉本仓口径。
+> `stopped` 与 `unset` 一律压成 `intervalMin=0`，但 `scheduleState` 标签现在同步投影进 digest，
+> 写回计划据此区分两态；默认两者都停写，明确加 `-Force` 才放行。兄弟仓分成两个 reason
+> （`schedule-stopped` / `schedule-unset`）。逐条差异见
+> `docs/cross-repo-writeback-parity.md`。门禁 `tests/verify-disabled-scheduling.ps1` 只钉本仓口径。
 
 **日程三态（`scheduleState`）**：归一层给每行贴一个标签——正数 = `set`（在跑）、显式 `0` = `stopped`
 （有人写了「这行停跑」）、缺列 / 空 / 非数 / 负数 = `unset`（这一格没人写）。取值事实源在兄弟仓
@@ -215,10 +215,10 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 -DigestPath <digest> -Target 
   一律 `exit 2` fail-closed，绝不当空账重来一遍。
 - **字段**：`currentStage` / `achievement` / `nextStep` / `threadId`，空值不写；`nextStep` 只有 digest 行
   真的带上时才写（它属于源表行，本仓的 digest 默认不含）。
-- **离线门禁**：`tests/verify-writeback-plan.ps1`（70 条断言，零凭据零网络：preview 逐字节只读、键的
+- **离线门禁**：`tests/verify-writeback-plan.ps1`（73 条断言，零凭据零网络：preview 逐字节只读、键的
   确定性/敏感性、重放与内容去重不写、写手报失败/非 JSON/漏报 -> `exit 1` 且失败行不入账、账本损坏 -> `exit 2`；
   provider 能力槽的「能力声明门 × 配置门」四象限各真跑一次 `-Apply`，只有双门全开才写；
-  停跑行归 `parked`：不进 apply、不进 pending、不生成幂等键、不入账本）。
+  默认停跑行归 `parked`：不进 apply、不进 pending、不生成幂等键、不入账本；显式 `-Force` 才放行停跑行的人工写回，plan 保留 `scheduleState` 标签）。
 - **目标闸门**：`scripts/patrol-writeback.ps1` 的 `-Target` 必填（缺则 `exit 2`），且 provider 通道落笔时由
   provider 拿它与配置里的真实目标（bitable 是 `base_token` + `table_ids.tasks`）逐字比对，不一致即停手
   （零命令发出、零入账本）——真正写哪张表由配置决定，而幂等键按 `-Target` 算，两者脱节就等于绕过幂等保护。
@@ -364,17 +364,19 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - `tests/verify-install-sync.ps1` — 安装同步器行为闸门（13 条断言）：`sync-install.ps1` 按 HEAD 字节同步安装目录，闸门钉住「写什么 / 不写什么 / 写几次」——干净副本不重写、`-DryRun` 不落盘、漂移副本只写缺的三份、同步后 drift 复核只剩 `extra`、运行时产物与本地扩展不删、连跑两次幂等、目录占位 `exit 1`
 - `tests/verify-ci-gate-parity.ps1` — 清单同源闸门（12 条断言）：`.github/workflows/verify.yml` 真跑的每道闸门都必须在 `docs/releasing.md` §1 发布清单里列出来（反之 §1 列的 CI 也要真跑，只在本机跑的须进豁免表并写明理由），§1 每条命令都要有 §1.1 期望输出行、标题自称条数 = 实列条数；四段自证：清单删一道必红、CI 多一道必红、标题数字改错必红、§1.1 删一行必红
 - `tests/verify-bitable-writeback.ps1` + `tests/fixtures/bitable/mock-lark-base-helpers.ps1` — bitable 真实写回路径的离线闸门（40 条断言）：仓内 mock 助手顶替仓外的 `lark-base-helpers.ps1`，把「本来会发给 lark-cli 的命令」记进临时文件，于是写回命令 / 目标表 / 列名 / 幂等重放 / 失败不记账 / 配置门关着不写 全都能在零凭据零网络下真跑并断言；不碰真表、不申请写权限
-- `docs/bitable-writeback-drill.md` — **bitable 真表落笔的人工演练流程**（真表落笔的唯一入口）：三道门（描述文件声明 `optional.syncBack` / 配置 `sync_back` / 人工 `-Apply`）、专用演练表怎么建与最小权限清单（只 `base:record:update`，不申请 create/delete）、六步演练每步的命令与判据、回滚靠落笔前的原值快照（账本不是回滚）、幂等与重试口径，以及一张「已实测 / 未实测」表——第 4、5 步（真表落笔与读回）**至今未实测**，需人工批准与专用演练表
+ - `docs/bitable-writeback-drill.md` — **bitable 真表落笔的人工演练流程**（真表落笔的唯一入口）：三道门（描述文件声明 `optional.syncBack` / 配置 `sync_back` / 人工 `-Apply`）、专用演练表怎么建与最小权限清单（只 `base:record:update`，不申请 create/delete）、六步演练每步的命令与判据、回滚靠落笔前的原值快照（账本不是回滚）、幂等与重试口径，以及一张「已实测 / 未实测」表——真方向表落笔仍未实测，专用演练表的 A/B 已留在 `docs/bitable-writeback-live-drill-20261219.md`
 - `docs/parked-writeback-proposal.md` — **已拍板（A）**：停跑行不该被写回——写回层 `New-WritebackPlan` 没看 `intervalMin`，停跑行也被列成 `apply`；三个方案（拍板走 A：复用 `ConvertTo-PatrolInterval` 谓词 → `parked`，不动契约）、落地清单、契约代价、迁移与回退
 - `docs/parked-writeback-plan-a-checklist.md` — **施工单（已照单施工）**：把上一条提案的方案 A 细化到可直接施工的程度——逐文件改动清单（只改 `scripts/patrol-writeback.ps1` 一个生产文件 + 扩一道既有闸门，item 契约与兄弟仓零改动）、要加的断言与变异自证、文档连带项、灰度与回退；开篇「拍板项速览」三件小事（方案 / 新状态名 / 缺 `intervalMin` 的口径）
 - `docs/multi-provider-assembly-proposal.md` — **提案（待拍板）**：一轮装配多个 provider——现状核实结论是「**装配层已经支持同进程装多家**」（`Install-PatrolProviderFunctions` 每次调用前按 provider 复位同名契约函数），真缺口在**轮次层没有行级 provider 归属**：digest 行不带 provider、运行态键只有 id、两份 digest 手工合并会把 A 源的行写进 B 源的表；三个方案（推荐 A：轮次层引入行级归属，装配层与 item 契约零改动）、落地清单、跨仓同源影响、迁移与回退
 - `docs/cross-repo-writeback-parity.md` — **跨仓写回口径对照**：本仓与兄弟仓 `dsh-patrol` 的写回语义逐项对照。结论：
   本仓刚修的那个洞（幂等键与真实目标脱节）在兄弟仓**不存在**（它的 `writeBack` 契约里没有 target，读写共用同一份 options）；
-  四件待拍板事项的现状：**① 幂等账本——部分已决**，兄弟仓已补持久账本（`src/core/writeback-ledger.ts`，append-only JSONL，判重键含 `kind|baseToken|tableId|itemId`），
-  **重复写回已消解**，但**重复派活仍未消解**（引擎内 `dispositions` 仍是进程内 Map，重启即清空），人工写回路径也不查账本、不记账；
-  **② 人工写回守停跑三态——部分已决**，兄弟仓已守（默认拒写 exit 2 + `--force` 逃生口），本仓半落地（停跑行归 `parked`，但按二值处理，不分 `stopped` / `unset`）；
+  四件事项的现状：**① 幂等账本——已决**，兄弟仓已有写回账本（`src/core/writeback-ledger.ts`，判重键含 `kind|baseToken|tableId|itemId`）
+  与派活账本（`src/core/dispatch-ledger.ts`，判重键含 `kind|baseToken|tableId|triggerId`）；
+  **重复写回与跨重启重复派活均已消解**，但插件路径同一轮内仍会重复派发、派活账本无轮转且入账失败会导致下轮重派；
+  人工 `patrol report` 不派活也不入自动轮次派活账本；
+  **② 人工写回守停跑三态——已决**，兄弟仓与本仓都默认拒写停跑 / 未填行，并提供强制旁路逃生口（兄弟仓 `--force`、本仓 `-Force`）；本仓保留 `parked` 兼容状态，同时区分 `scheduleState=stopped|unset`；
   **③ 两仓 schema 的 `intervalMin` 说明文字已不再漂移**（兄弟仓 commit `d1653fc` 已改成与本仓逐字一致，跨仓对拍把这一条从注释面提到约束面，不同即 FAIL）；
-  **④ preview 档校验 `-Target` 已落地**（见下一条）。文档另附「本仓与兄弟仓的剩余差异」一节，如实写明未消解的部分
+  **④ preview 档校验 `-Target` 已落地**（见下一条）。文档另附「本仓与兄弟仓的剩余差异」一节，如实写明仍开着的部分
 - `docs/writeback-target-preview-proposal.md` — **已拍板（A）并照单施工**：让 preview 档也校验「`-Target` 与真实目标一致」——落笔那半早已落地（`-Target` 必填 + provider 落笔时逐字比对，不一致即停手）；
   preview 那半也已落地：provider 新增**只读**能力槽 `optional.targetIdentity`（回报 `{baseToken, tableId, target}`，只读本地配置、零网络），
   写回层在出计划前做三态比对——一致放行并自报「已核对」，不一致 `exit 2`（不出计划、不写远端），拿不到则 NOTICE 放行；
@@ -382,7 +384,7 @@ pwsh -NoProfile -File scripts/build-release.ps1 -IncludeUntracked
 - 上面四份里：`docs/multi-provider-assembly-proposal.md` 仍是**待拍板提案**：只写清「要做什么、要拍什么」，**一行生产码都没动**——拍板后才按落地清单实施；
   `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md` 已**拍板（A）并照单施工**：生产码只动了 `scripts/patrol-writeback.ps1` 一个文件，item 契约与兄弟仓 `dsh-patrol` 零改动；
   `docs/writeback-target-preview-proposal.md` 也已**拍板（A）并照单施工**（生产码动了装配层、bitable 适配器、描述文件与写回层四处，item 契约零改动）；
-  `docs/cross-repo-writeback-parity.md` 是**对照记录**：四件事里两件已决、两件部分已决，未消解的部分如实列在文里。
+  `docs/cross-repo-writeback-parity.md` 是**对照记录**：四件事里三件已决、一件部分已决，仍开着的差异如实列在文里。
 - `tests/verify-release-readiness.ps1` — 发布前置闸门（18 条断言）：`VERSION` / `CHANGELOG` 版本节 / `SKILL.md` 的 `Version:` 行三处一致；索引里的受控文件数 == §1.1 的 install-drift 行 == §3.1 的 PASS 判定行；§2.3 最新候选行的文件数 / base commit / sha256 前 8 位自洽；§6 打的 tag 名 == `v` + VERSION。七段自证：副本原样必绿，版本行改错 / 版本改成 CHANGELOG 没有的节 / 两处受控文件数改错 / 说明块 sha256 改坏 / §6 tag 名改错——六种改法必须判红；CI 浅克隆下「base commit 那棵树的文件数」一条 SKIP 不判红
 - `docs/adapting-a-provider.md` — **加一个数据源要动多少东西**：本次 command 适配的实测账（核心 0 行）、8 步最小清单、常见坑、何时只加 adapter / 何时动核心、**§8 支持边界与 SKIP 判据**
 - `docs/tencent-docs-adapter.md` — tencent-docs 的 11 节适配器规格与落地待办

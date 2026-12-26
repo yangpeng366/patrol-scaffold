@@ -4,8 +4,8 @@
 >
 > | 层 | 谁做 | 现状 |
 > |---|---|---|
-> | 写回层（preview-first / 幂等键 / 账本） | `scripts/patrol-writeback.ps1` | 已离线钉住：`tests/verify-writeback-plan.ps1`（70 条断言） |
-> | provider 能力槽（双门 + 列名映射） | `scripts/BitAbleAdapter.ps1` | 已离线钉住：`tests/verify-bitable-writeback.ps1`（28 条断言，仓内 mock 助手顶替仓外依赖） |
+> | 写回层（preview-first / 幂等键 / 账本） | `scripts/patrol-writeback.ps1` | 已离线钉住：`tests/verify-writeback-plan.ps1`（73 条断言） |
+> | provider 能力槽（双门 + 列名映射） | `scripts/BitAbleAdapter.ps1` | 已离线钉住：`tests/verify-bitable-writeback.ps1`（40 条断言，仓内 mock 助手顶替仓外依赖） |
 > | 远端落笔（`lark-cli base +record-upsert`） | lark-cli / 飞书 | **对真表从未实跑过**——只申请 `base:record:update`，且只在人工批准后触发 |
 >
 > 本文是第 3 层的人的操作手册：每步给命令与判据，照着做即可；末尾有一张「已实测 / 未实测」表，
@@ -87,13 +87,14 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 `
 > 落笔时，`scripts/BitAbleAdapter.ps1` 会拿它与配置里的 `base_token` + `table_ids.tasks` **逐字比对**，
 > 不一致就当场停手（该行 FAIL、零命令发出、零入账本）。原因：真正写哪张表由配置决定，而幂等键按
 > `-Target` 算；两者一旦脱节，同一行换个 `-Target` 就从「replay 不写」变成「apply 再写一遍」，幂等保护形同虚设。
-> preview 档不装配 provider（零远端），**不校验** target——校验发生在落笔那一刻。
-**这句字样本身就是判据**——它变了就说明 preview-first 被动过。
+> preview 档不装配 provider（零远端），但**会经只读能力槽 `optional.targetIdentity` 核对 `-Target`**：
+> 一致自报「已核对」，不一致直接 `exit 2`、不出计划；拿不到身份则降级打 NOTICE 放行；落笔时 provider 再逐字比对兜底。
+> **这句字样本身就是判据**——它变了就说明 preview-first 的目标自检被动过。
 
 > ℹ️ **停跑行已由写回层兜住**：digest 里含**全部**行（不只是本轮 due 的行），旧口径下 `intervalMin=0`
 > 的停跑行会被列成 `apply`；现在写回层复用调度层的停跑谓词（0 / 空 / 缺列 / 负数同为停跑——
 > `patrol-schedule.ps1::ConvertTo-PatrolInterval` 的谓词就在那儿），把它们标成新状态 `parked`：
-> 不进 apply、不进 pending、不生成幂等键、不入账本。人工复核照旧保留，但**不再需要手工剔除停跑行**。
+> 不进 apply、不进 pending、不生成幂等键、不入账本（**默认档**；显式 `-Force` 才放行停跑行的人工写回，plan 仍保留 `scheduleState` 标签）。人工复核照旧保留，但**不再需要手工剔除停跑行**。
 > 口径与本次改动见 `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md`。
 
 ### 第 3 步：存原值快照（**先存再写**，回滚靠它）

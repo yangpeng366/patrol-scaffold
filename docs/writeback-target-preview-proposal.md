@@ -12,7 +12,7 @@
 > | 2 | 描述文件声明 `optional.targetIdentity` | `adapters/bitable.adapter.json:20` | 已落地 |
 > | 3 | provider 实现 `Get-BitableTargetIdentity`：读**同一份**本地配置回报 `{ baseToken, tableId, target }`，零网络、零远端写入 | `scripts/BitAbleAdapter.ps1:270` | 已落地 |
 > | 4 | 写回层三态校验 `Test-WritebackTargetIdentity`（match / mismatch / unknown），**出计划前**调用 | `scripts/patrol-writeback.ps1:118`、`:460` | 已落地 |
-> | 5 | 离线门禁 §12：三态各一条断言（12a / 12b / 12c）+ 一条变异自证（摘掉 mismatch 分支必红） | `tests/verify-writeback-plan.ps1:652` | 已落地（该闸门 66 → 70 条断言） |
+> | 5 | 离线门禁 §12：三态各一条断言（12a / 12b / 12c）+ 一条变异自证（摘掉 mismatch 分支必红） | `tests/verify-writeback-plan.ps1:652` | 已落地（该闸门 66 → 73 条断言，后续补了人工写回三态与 `-Force`） |
 > | 6 | 契约补丁：`optional.targetIdentity` 进填表模板与「面向 Agent 的接入」面 | `references/adapter-spec.md:143`、`docs/adapting-a-provider.md:33` | 已落地 |
 >
 > **真环境 preview A/B 实测**（演练表 `tblQPhdJ4oTCYFe2`，preview 档，零写入）：

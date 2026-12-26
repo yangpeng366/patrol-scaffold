@@ -4,7 +4,7 @@
 > 细化到可直接施工的程度：改哪些文件、哪几个函数、加哪几条断言、怎么自证「红」、怎么灰度、怎么回退。
 > 拍板结论（2026-12-19）：方案 A、状态名 `parked` 独立、缺 `intervalMin` 的 digest 行按停跑算；
 > 实测结果：生产码只动 `scripts/patrol-writeback.ps1` 一个文件，闸门 `tests/verify-writeback-plan.ps1`
-> 由 51 条断言扩到 **70 条**（§10 停跑语义 12 条 + §11 目标必填 3 条 + §12 目标自检 4 条）+ 5 个变异自证，item 契约与兄弟仓 `dsh-patrol` 零改动。
+> 由 51 条断言扩到 **73 条**（含停跑语义、目标必填、目标自检、`scheduleState` 区分与 `-Force` 旁路）+ 5 个变异自证，item 契约与兄弟仓 `dsh-patrol` 零改动。
 > 基线：HEAD `e0a216a`（`git log --oneline -1` 实测），2026-12-19。**所有 `file:line` 以该基线为准**，
 > 换提交后请重新对行号。
 > 一句话结论：**只改 1 个生产文件（`scripts/patrol-writeback.ps1`）+ 扩 1 道既有闸门
@@ -68,8 +68,8 @@
 
 | 文件:行 | 现状 | 改成 |
 |---|---|---|
-| `docs/releasing.md:115` | `summary pass=51 fail=0` | 新实测值（预期 63） |
-| `docs/releasing.md:119` | 旧值：writeback-plan 的 pass 数 51 | 新实测值（63） |
+| `docs/releasing.md:115` | `summary pass=51 fail=0` | 新实测值（预期 73） |
+| `docs/releasing.md:119` | 旧值：writeback-plan 的 pass 数 51 | 新实测值（73） |
 | `docs/releasing.md:124` | 「0.3.0 受控文件 74」 | 74 → **新实测值**（`git ls-files` 实测现为 **78**——本施工单入库后受控文件已 +1，`docs/multi-provider-assembly-proposal.md` 若一并入库则再加 1 → **以提交前 `git ls-files | measure` 的实测值为准，别背常量**） |
 | `docs/releasing.md:375` | 「`N` = HEAD 受控文件数，0.3.0 为 74」 | 同上 → 新实测值（78） |
 | `docs/releasing.md:213-228`（§2.3） | 归档实测表 | 发版时按新 HEAD 补一行候选（base commit / 文件数 / sha256） |
@@ -110,11 +110,11 @@
 | 10-k | 文本级：被测脚本里停跑判定用的是 `ConvertTo-PatrolInterval` 且判 `<=0` | 「一份词表事实源」不靠自觉（AGENTS.md §5.3） | 变异：把 `-le 0` 改成 `-eq 0` → 10-k 必红 |
 | 10-l | 变异自证 A：把被测脚本副本的停跑判定改坏 → 同一 digest 的 parked 行变 `apply`、写手被调用 | 闸门会红，不是空转 | 见 §2.2 |
 
-**既有的 51 条断言必须原样保持绿**（它们就是 10-i 的回归网；连同 §10 的 12 条与 §11 的 3 条，合计 70 条）：
+**既有的 51 条断言必须原样保持绿**（它们就是 10-i 的回归网；本轮连同停跑、目标校验、三态与 `-Force` 断言共 73 条）：
 `tests/verify-writeback-plan.ps1:205`（`apply=3`）、`:209-211`（noid/empty 判定）、`:257`（写手只收到 3 行）、
 `:259`（账本记 3 条）、`:273`（重放 `replay=3`）、`:284`（`unchanged=2`）、`:367`（临时仓脚本逐字节相同）。
 
-**新增断言数**：12 条 → `summary pass` 从 51 变 **63**（以实测为准）。
+**新增断言数**：12 条 → `summary pass` 从 51 变 **73**（以实测为准）。
 自证段**沿用 `tests/verify-disabled-scheduling.ps1:281-289` 的独立计数写法**（自证 PASS 不并入 `summary pass=N`），
 否则 `verify-gate-claim-counts.ps1` 的对拍数字会随自证条数漂。
 
@@ -170,11 +170,11 @@
 1. **拍板**：§0 三项定案（方案 A / 状态名 / 缺列口径）。
 2. **只改生产码**：`scripts/patrol-writeback.ps1`（§1.1 的 5 处，约 10 行）。
 3. **扩闸门**：`tests/verify-writeback-plan.ps1`（§1.2 + §2），**记得 §9 拷贝清单加 `patrol-schedule.ps1`**。
-4. **跑两道相关闸门**：`tests/verify-writeback-plan.ps1`（应 `summary pass=70 fail=0`）、`tests/verify-disabled-scheduling.ps1`（应仍 32 条全绿，证明调度层语义没被碰）。
+4. **跑两道相关闸门**：`tests/verify-writeback-plan.ps1`（应 `summary pass=73 fail=0`）、`tests/verify-disabled-scheduling.ps1`（应仍 32 条全绿，证明调度层语义没被碰）。
 5. **跑全量门禁**：`docs/releasing.md:38-73` 的清单（二十一/二十三条）+ `:78-81` 的本机两道；另跑 `docs/releasing.md:139-147` 的 §1.2 dry-run（期望 `due=1/3 disabled=2` 不变）。
 6. **preview 档实测**（零写入）：拿一份真实 digest 跑 `scripts/patrol-writeback.ps1`（不带 `-Apply`），确认 `parked` 行出现、`apply` 行数减少、末尾仍是「零远端写入、账本未改动」。
 7. **演练表落笔一轮**：按 `docs/bitable-writeback-drill.md` §4 六步走完（含第 3 步先存快照、第 5 步读回核对）。**真表在此之前不许用。**
-8. **文档与版本同步**：§1.3 全表（断言数 51 → 63；受控文件数按索引实测；版本三处同改——本轮拍板为**保持 0.3.0 不动**）。
+8. **文档与版本同步**：§1.3 全表（断言数 51 → 73；受控文件数按索引实测；版本三处同改——本轮拍板为**保持 0.3.0 不动**）。
 9. **commit + push**（commit message 用 `[auto-patrol]` 前缀，仓内既有惯例）。
 10. **发版**：`scripts/build-release.ps1 -IncludeUntracked` → 补 `docs/releasing.md` §2.3 一行 → `tests/verify-install-drift.ps1 -InstalledPath $skillDir` 实检 `checked=75 ok=75 fail=0`。
 
@@ -200,19 +200,15 @@
 不进归一规则、不进词表。**对比方案 B**（显式加 `parked` 字段）才会触发跨仓同源：兄弟仓
 `schemas/item.schema.json` 与 `src/mapping.ts` 要一起改，两道闸门要重跑对拍 —— 这正是推荐 A 的原因。
 
-### 4.2 兄弟仓现状（实测 `D:\gitAll\dsh-patrol` @ `bb3f753`）与两处既存漂移
+### 4.2 兄弟仓现状（实测 `D:\gitAll\dsh-patrol` @ `648999f`）与一处既存漂移
 
 - **兄弟仓已与本仓同口径**：兄弟仓 `src/mapping.ts` 里的 `itemIsStopped()` 判 `intervalMin > 0` 才算在跑，
   `itemIsDue()` 先问 stopped 再谈到期 → 兄弟仓的 `0` 也是停跑、从不 due（2026-12-19 实测其工作树
-  `D:\gitAll\dsh-patrol` @ `bb3f753`）。
-  **注意**：兄弟仓工作树此刻正被并行修改（`git status` 显示 `M src/mapping.ts` 等），行号会漂 →
-  兄弟仓一侧只引**函数名**，施工时现场重读；本仓一侧的行号是稳定的（工作树除本文件外未动）。
-- **既存漂移①（与方案 A 无关，建议顺手更正）**：`scripts/patrol-schedule.ps1:19-22` 的注释仍写
-  「兄弟仓 `src/mapping.ts::itemIsDue` 仍是 `item.intervalMin > 0 ? item.intervalMin : 60`，即把 0 当『最短间隔』」
-  —— 与兄弟仓现状**已不符**。方案 A 不依赖这条注释，但它就在要动的文件旁边，建议同一轮里更正。
-- **既存漂移②（兄弟仓自己的问题，不在方案 A 范围）**：兄弟仓 `schemas/item.schema.json:15` 的 description
-  仍写「0 = 每轮到期」，与兄弟仓代码（`src/mapping.ts` 的 `itemIsStopped()`）相反；跨仓闸门按注释面只 NOTE 不 FAIL
-  （`tests/verify-item-contract-parity.ps1:53`），所以现在没红。要不要修兄弟仓，另开一轮，别混进方案 A。
+  `D:\gitAll\dsh-patrol` @ `648999f`）。
+  兄弟仓一侧只引**函数名**，施工时现场重读；本仓一侧的行号是稳定的。
+- **既存漂移（兄弟仓自己的问题，不在方案 A 范围）**：此前 `schemas/item.schema.json:15` 的 description
+  曾写「0 = 每轮到期」，现已在兄弟仓 `d1653fc` 同步为「0 = 停跑（不进入调度）」；
+  主仓的跨仓对拍已把该说明提升为约束面，不一致会 FAIL。
 
 ### 4.3 词表：复用，不新造
 
@@ -237,7 +233,7 @@
 ### 5.2 本轮已经做了、且**不依赖拍板**的
 
 - **只读取证**（跑的都是离线闸门，只写 `%TEMP%`，未写库、未改表）：
-  `tests/verify-writeback-plan.ps1` → `summary pass=70 fail=0` + `RESULT: PASS`；
+  `tests/verify-writeback-plan.ps1` → `summary pass=73 fail=0` + `RESULT: PASS`；
   `tests/verify-disabled-scheduling.ps1` → `summary selftest fail=0` + `RESULT: PASS`；
   `tests/verify-interval-zero-claims.ps1` → `summary pass=38 fail=0`；
   `tests/verify-doc-gate-claims.ps1` → `summary pass=20 fail=0`；

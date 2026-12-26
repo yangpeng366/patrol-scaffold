@@ -136,7 +136,7 @@ pwsh -NoProfile -File tests/verify-state-externalization.ps1    # 运行态外�
 pwsh -NoProfile -File tests/verify-provider-isolation.ps1      # 同名函数不串味
 pwsh -NoProfile -File tests/verify-csv-file-adapter.ps1        # csv-file 自测
 pwsh -NoProfile -File tests/verify-command-adapter.ps1          # command 自测
-pwsh -NoProfile -File tests/verify-writeback-plan.ps1           # 回写层：preview-first + 幂等键 + provider 双门组合 + 停跑行归 parked + 目标必填（70 条断言）
+pwsh -NoProfile -File tests/verify-writeback-plan.ps1           # 回写层：preview-first + 幂等键 + provider 双门组合 + 停跑行归 parked + 目标必填（73 条断言）
 pwsh -NoProfile -File tests/verify-doc-gate-claims.ps1          # 双门口径漂移：文案不许重新长出 -SyncBack（20 条断言，同样默认只扫受控文件集）
 pwsh -NoProfile -File tests/verify-tencent-docs-adapter.ps1     # 腾讯文档 mock 自测
 pwsh -NoProfile -File tests/verify-no-secrets.ps1               # 密钥卫生
@@ -187,7 +187,7 @@ pwsh -NoProfile -File tests/verify-item-parity-e2e.ps1          # 跨仓动态�
 **症状**：写回计划里把停跑行也列成了 `apply`，照着批就会给停跑项目写回。
 **原因**：旧口径下 digest 含**全部**行（不只是本轮 due 的行），而写回层 `New-WritebackPlan` 全程**没看** `intervalMin` → 停跑行也走到 `status='apply'`。
   实测：`csv-file` 样本 dry-run `due=1/3 disabled=2`，digest 里三行全在，写回计划把两个 `intervalMin=0` 的停跑行也列成 `apply`。
-**对策**：**已修**——写回层现在复用调度层的停跑谓词（`ConvertTo-PatrolInterval` + `$null` / `<=0`），停跑行在计划里归新状态 `parked`：不进 apply、不进 pending、不生成幂等键、不入账本，**不必动 item 契约**（`intervalMin` 是 schema 必填字，缺列也按停跑同义）。
+**对策**：**已修**——写回层现在复用调度层的停跑谓词（`ConvertTo-PatrolInterval` + `$null` / `<=0`），停跑行在计划里归新状态 `parked`（**默认档**：不进 apply、不进 pending、不生成幂等键、不入账本；显式 `-Force` 才放行停跑行的人工写回，plan 保留 `scheduleState` 标签），**不必动 item 契约**（`intervalMin` 是 schema 必填字，缺列也按停跑同义）。
   人工逐行剔除停跑行只作第二道防线（见 `docs/bitable-writeback-drill.md` §4 第 2 步）；口径与本次改动见 `docs/parked-writeback-proposal.md` 与 `docs/parked-writeback-plan-a-checklist.md`。
 
 ### 7.3 门禁与环境
@@ -290,7 +290,9 @@ pwsh -NoProfile -File tests/verify-install-sync.ps1              # 安装同步�
 
 **症状**：工作区里一切正常，装出来的 skill 却缺文件 / 内容漂移 / 带 BOM。
 **原因**：受控文件一律取自 HEAD blob，工作区的 CRLF（`core.autocrlf=true`）与未提交改动都不进发布物。
-**对策**：装完先跑 `pwsh -NoProfile -File tests/verify-install-drift.ps1 -InstalledPath <安装目录>`；它会逐条点名缺文件 / 内容漂移 / BOM / 多余文件。复现：同一条命令（本机已装副本实测 `missing=13` / `content=20` / `RESULT: FAIL`）。
+**对策**：装完先跑 `pwsh -NoProfile -File tests/verify-install-drift.ps1 -InstalledPath <安装目录>`；它会逐条点名缺文件 / 内容漂移 / BOM / 多余文件。
+复现：本机两处已装副本（`~/.codex/skills/patrol-scaffold` 与 `~/.codex-home/skills/patrol-scaffold`）一度停在 11-27 的旧版，实测 `checked=81 ok=48 fail=33 missing=13 content=20`；
+治法是仓里的 `scripts/sync-install.ps1 -InstalledPath <安装目录>`（只写不删，运行态与本地扩展不碰），跑完复核 `checked=81 ok=81 fail=0`。
 
 **症状**：`npx skills add <repo>` 报 engines 错，装不上。
 **原因**：`skills` CLI 的 `engines` 要求 node ≥ 22.20（本机 node 22.22.3 通过）。

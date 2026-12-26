@@ -481,6 +481,7 @@ lark-cli base +record-upsert --as user `
 > **零入账本**）、`exit 1`。退出码是 **1 而不是 2**：错配是在 provider 通道里发现的，属「这轮没写成功」
 > 而非「用法错误」；只有「`-Target` 压根没给」才是用法错误（`exit 2`）。preview 档不装配 provider（零远端），
 > **不校验** target——校验发生在落笔那一刻。离线复现见 `tests/verify-bitable-writeback.ps1` §11（`11a`–`11d`）。
+> ⚠️ **订正（2026-12-20 起已修）**：上一行是 2026-12-19 演练当时的现场口径；preview 档现亦经只读能力槽 `optional.targetIdentity` 核对 `-Target`（不一致 `exit 2`、不出计划），详见本文 §5.6 与 §6。
 
 ## 5. 踩到的坑（手册与实测不符之处）
 

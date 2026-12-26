@@ -30,7 +30,7 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 -DigestPath <digest> -Provide
 - 调度层说 `disabled=2`（csv-A / csv-C 停跑，不进 due）；写回层的计划却把它们列成 `apply`。
 - 后果：照计划批 → 给停跑项目写回「当前阶段」（源里的原值原样写回，白写一次）；若某停跑行的 digest 里带了
   `achievement`，会把旧值写进去。**不写才对**：停跑行本轮没有进展可写。
-- 为什么以前没发现：`verify-writeback-plan.ps1` 的 70 条断言用的 digest 行 `intervalMin` 都是 60（不是停跑行），
+- 为什么以前没发现：当时 `verify-writeback-plan.ps1` 造出来的 digest 行 `intervalMin` 都是 60（不是停跑行），
   `verify-bitable-writeback.ps1` 的 digest 同样如此——两道闸门都没造过 `intervalMin=0` 的行。
 
 ## 2. 根因（源码定位）
@@ -61,7 +61,7 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 -DigestPath <digest> -Provide
    **复用** `patrol-schedule.ps1` 的 `ConvertTo-PatrolInterval`（dot-source 它，或把谓词提成一支小函数）——
    本仓规矩：一份词表事实源，别抄一份新词表。
 2. `patrol-writeback.ps1` 的 counts 摘要行 / `Write-PlanFile` / 打印：`[plan] … parked=N`，`counts` 里多一个键。
-3. 扩 `tests/verify-writeback-plan.ps1`（现 70 条断言）：
+3. 扩 `tests/verify-writeback-plan.ps1`（现 73 条断言）：
    - 造一行 `intervalMin=0` 的 digest → 断言 `status='parked'`、不在 pending、不进账本、`counts.parked==1`；
    - 断言 `intervalMin` 缺列的 digest 行也归 parked（与调度层同口径）；
    - 断言 `intervalMin>0` 的行不受影响（原有断言全绿）；

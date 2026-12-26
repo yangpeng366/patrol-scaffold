@@ -86,7 +86,15 @@ function New-DigestFile {
 function New-Row {
     # -Interval 控制行的 intervalMin；-NoInterval 让这一行**没有** intervalMin 列（缺列形态）。
     # 默认 60 —— 停跑语义四形态（显式 0 / 空串 / 缺列 / 负数）必须显式造出来才测得到。
-    param([string]$Id, [string]$Stage, [string]$Achievement, [string]$NextStep = '', $Interval = 60, [switch]$NoInterval)
+    param(
+        [string]$Id,
+        [string]$Stage,
+        [string]$Achievement,
+        [string]$NextStep = '',
+        $Interval = 60,
+        [switch]$NoInterval,
+        [string]$ScheduleState = ''
+    )
     $o = [ordered]@{
         id           = $Id
         title        = "t-$Id"
@@ -97,6 +105,7 @@ function New-Row {
     }
     if ($NoInterval) { $o.Remove('intervalMin') }
     if ($NextStep) { $o['nextStep'] = $NextStep }
+    if ($ScheduleState) { $o['scheduleState'] = $ScheduleState }
     return [pscustomobject]$o
 }
 
@@ -542,6 +551,9 @@ function Sync-PatrolItemsFake {
         [int]$parkDoc.counts.parked -eq 4 -and [int]$parkDoc.counts.apply -eq 1) `
         "parked=$($parkDoc.counts.parked) apply=$($parkDoc.counts.apply)"
     Assert-Case '10) 摘要行打印 parked=4' ($r.Text -match 'parked=4')
+    Assert-Case '10) 计划区分 stopped / unset' (
+        ([string](@($parkDoc.items | Where-Object { $_.id -eq 'p-zero' })[0].scheduleState) -eq 'stopped') -and
+        ([string](@($parkDoc.items | Where-Object { $_.id -eq 'p-missing' })[0].scheduleState) -eq 'unset'))
 
     $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', $parkLedger, '-Target', 'base/table', '-PlanFile', $plan, '-Apply', '-WriterScript', $writerPath)
     $parkApplyDoc = Get-PlanDoc $plan
@@ -559,6 +571,20 @@ function Sync-PatrolItemsFake {
         (Get-PlanStatus $parkApplyDoc 'p-run') -eq 'apply' -and
         ([string](@($parkApplyDoc.items | Where-Object { $_.id -eq 'p-run' })[0].idempotencyKey) -match '^[0-9a-f]{64}$') -and
         $parkLines.Count -eq 1)
+
+    # 人工旁路：只有显式 -Force 才放行 stopped / unset，且计划保留三态标签。
+    $forceLedger = Join-Path $root 'state\force-ledger.json'
+    Remove-Item -LiteralPath $parkRecord -Force -ErrorAction SilentlyContinue
+    $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', $forceLedger, '-Target', 'base/table', '-PlanFile', $plan, '-Apply', '-Force', '-WriterScript', $writerPath)
+    $forceDoc = Get-PlanDoc $plan
+    $forceLines = @(Get-Content -LiteralPath $parkRecord)
+    Assert-Case '10) -Force 旁路：stopped / unset 全部放行写回' (
+        $r.ExitCode -eq 0 -and [bool]$forceDoc.force -and
+        [int]$forceDoc.counts.apply -eq 5 -and
+        $forceLines.Count -eq 5) "exit=$($r.ExitCode) apply=$($forceDoc.counts.apply) lines=$($forceLines.Count)"
+    Assert-Case '10) -Force 仍保留 scheduleState 标签' (
+        ([string](@($forceDoc.items | Where-Object { $_.id -eq 'p-zero' })[0].scheduleState) -eq 'stopped') -and
+        ([string](@($forceDoc.items | Where-Object { $_.id -eq 'p-missing' })[0].scheduleState) -eq 'unset'))
 
     $parkBefore = @(Get-Content -LiteralPath $parkRecord).Count
     $r = Invoke-Writeback @('-DigestPath', $digestPark, '-StateFile', $state, '-LedgerFile', $parkLedger, '-Target', 'base/table', '-PlanFile', $plan, '-Apply', '-WriterScript', $writerPath)

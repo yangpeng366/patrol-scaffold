@@ -74,6 +74,10 @@
 .PARAMETER Apply
   真的写。缺省不写。
 
+.PARAMETER Force
+  明确放行 `scheduleState=stopped` / `unset` 的人工写回。缺省仍把这两类行标成
+  `parked`，不进 pending、不写远端、不入账本。
+
 .PARAMETER WriterScript
   自定义写手脚本（离线用例 / 别的通道）。给了就不走 provider 能力槽。
 
@@ -99,6 +103,7 @@ param(
     [string]$Target = '',
     [string]$PlanFile = '',
     [switch]$Apply,
+    [switch]$Force,
     [string]$WriterScript = ''
 )
 
@@ -245,7 +250,7 @@ function New-Payload {
 }
 
 function New-WritebackPlan {
-    param($Digest, [string]$ProviderName, [string]$TargetName, $State, $Ledger)
+    param($Digest, [string]$ProviderName, [string]$TargetName, $State, $Ledger, [switch]$Force)
     $byKey = @{}
     foreach ($e in @($Ledger.entries)) { $byKey[[string](Get-PropValue $e 'key')] = $e }
     $lastApplied = @{}
@@ -267,9 +272,14 @@ function New-WritebackPlan {
         $id = [string](Get-PropValue $item 'id')
         if ([string]::IsNullOrWhiteSpace($id)) {
             $counts['noid']++
-            $rows += [pscustomobject]@{ id = ''; status = 'noid'; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
+            $rows += [pscustomobject]@{ id = ''; status = 'noid'; scheduleState = ''; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
             continue
         }
+
+        $schedule = Get-PatrolScheduleReading `
+            -IntervalRaw (Get-PropValue $item 'intervalMin') `
+            -Stated ([string](Get-PropValue $item 'scheduleState'))
+        $scheduleState = $schedule.State
 
         # 停跑行：intervalMin 为 0 / 空 / 缺列 / 负数 → 本轮不写（状态 parked）。
         # 判据与调度层逐字同构（ConvertTo-PatrolInterval + $null / <=0），一份词表事实源，不抄第二份。
@@ -277,9 +287,12 @@ function New-WritebackPlan {
         #（停跑判定不依赖 payload，且「停跑」优先于「empty」）。
         # 效果：不进 pending、不写远端、不生成幂等键、不入账本——键空间与账本形状都不变。
         $interval = ConvertTo-PatrolInterval -Value (Get-PatrolItemField -Item $item -Name 'intervalMin')
-        if (($null -eq $interval) -or ($interval -le 0)) {
+        if ((-not $Force) -and (($null -eq $interval) -or ($interval -le 0))) {
             $counts['parked']++
-            $rows += [pscustomobject]@{ id = $id; status = 'parked'; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
+            $rows += [pscustomobject]@{
+                id = $id; status = 'parked'; scheduleState = $scheduleState
+                idempotencyKey = ''; payloadSha256 = ''; fields = @()
+            }
             continue
         }
 
@@ -287,7 +300,10 @@ function New-WritebackPlan {
         $payload = New-Payload -DigestItem $item -StateRecord $stateRec
         if ($payload.Fields.Count -eq 0) {
             $counts['empty']++
-            $rows += [pscustomobject]@{ id = $id; status = 'empty'; idempotencyKey = ''; payloadSha256 = $payload.Sha256; fields = @() }
+            $rows += [pscustomobject]@{
+                id = $id; status = 'empty'; scheduleState = $scheduleState
+                idempotencyKey = ''; payloadSha256 = $payload.Sha256; fields = @()
+            }
             continue
         }
         $keySource = 'v1|{0}|{1}|{2}|{3}|{4}' -f $ProviderName, $TargetName, $stamp, $id, $payload.Json
@@ -303,13 +319,17 @@ function New-WritebackPlan {
         $rows += [pscustomobject]@{
             id             = $id
             status         = $status
+            scheduleState  = $scheduleState
             idempotencyKey = $key
             payloadSha256  = $payload.Sha256
             fields         = @($payload.Fields.Keys)
             payload        = $payload.Fields
         }
     }
-    return [pscustomobject]@{ stamp = $stamp; provider = $ProviderName; target = $TargetName; counts = $counts; items = $rows }
+    return [pscustomobject]@{
+        stamp = $stamp; provider = $ProviderName; target = $TargetName
+        force = [bool]$Force; counts = $counts; items = $rows
+    }
 }
 
 function Write-PlanFile {
@@ -320,6 +340,7 @@ function Write-PlanFile {
         $entry = [ordered]@{
             id             = $row.id
             status         = $row.status
+            scheduleState  = if ($row.PSObject.Properties['scheduleState']) { $row.scheduleState } else { '' }
             idempotencyKey = $row.idempotencyKey
             payloadSha256  = $row.payloadSha256
             fields         = @($row.fields)
@@ -334,6 +355,7 @@ function Write-PlanFile {
         provider= $Plan.provider
         target  = $Plan.target
         mode    = if ($IsApply) { 'apply' } else { 'preview' }
+        force   = [bool]$Plan.force
         counts  = $Plan.counts
         items   = $items
     }
@@ -468,16 +490,18 @@ else {
     Write-Host ("[target] 未核对（{0}）——本次不校验 -Target" -f $targetCheck.Reason)
 }
 $ledgerBefore = @($ledger.entries).Count
-$plan = New-WritebackPlan -Digest $digest -ProviderName $providerName -TargetName $Target -State $stateById -Ledger $ledger
+$plan = New-WritebackPlan -Digest $digest -ProviderName $providerName -TargetName $Target -State $stateById -Ledger $ledger -Force:$Force
 
 $mode = if ($Apply) { 'apply' } else { 'preview' }
-Write-Host ("[plan] {0} stamp={1} provider={2} target={3} items={4} apply={5} replay={6} unchanged={7} empty={8} parked={9} noid={10}" -f `
-    $mode, $plan.stamp, $plan.provider, $(if ($Target) { $Target } else { '-' }), `
+Write-Host ("[plan] {0} force={1} stamp={2} provider={3} target={4} items={5} apply={6} replay={7} unchanged={8} empty={9} parked={10} noid={11}" -f `
+    $mode, [bool]$Force, `
+    $plan.stamp, $plan.provider, $(if ($Target) { $Target } else { '-' }), `
     $plan.counts['total'], $plan.counts['apply'], $plan.counts['replay'], $plan.counts['unchanged'], $plan.counts['empty'], $plan.counts['parked'], $plan.counts['noid'])
 foreach ($row in @($plan.items)) {
     $keyShort = if ($row.idempotencyKey) { $row.idempotencyKey.Substring(0, 12) } else { '-' }
     $fieldText = if (@($row.fields).Count -gt 0) { @($row.fields) -join ',' } else { '-' }
-    Write-Host ("[plan] {0,-9} {1,-24} key={2} fields={3}" -f $row.status, $row.id, $keyShort, $fieldText)
+    $scheduleText = if ($row.PSObject.Properties['scheduleState'] -and $row.scheduleState) { $row.scheduleState } else { '-' }
+    Write-Host ("[plan] {0,-9} {1,-24} schedule={2,-7} key={3} fields={4}" -f $row.status, $row.id, $scheduleText, $keyShort, $fieldText)
 }
 
 if (-not $Apply) {

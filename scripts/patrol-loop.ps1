@@ -161,7 +161,7 @@ try {
         stamp = $stamp; method = $AdapterName; dryRun = [bool]$DryRun
         totalItems = $items.Count; dueCount = $dueArr.Count
         completed = $completed; failed = $failed
-        items = @($items | Select-Object id, title, priority, intervalMin, currentStage, lastRun, achievement)
+        items = @($items | Select-Object id, title, priority, intervalMin, scheduleState, currentStage, lastRun, achievement)
     }
     $jpath = Join-Path $OutDir "patrol-$stamp.json"
     [System.IO.File]::WriteAllText($jpath, ($digest | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
