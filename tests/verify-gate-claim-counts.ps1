@@ -67,6 +67,7 @@ $gates = @(
     [pscustomobject]@{ Key = 'scan-scope'; Script = 'tests/verify-scan-scope-selfproof.ps1'; EmitsResult = $true }
     [pscustomobject]@{ Key = 'disabled-scheduling'; Script = 'tests/verify-disabled-scheduling.ps1'; EmitsResult = $true }
     [pscustomobject]@{ Key = 'writeback-plan'; Script = 'tests/verify-writeback-plan.ps1'; EmitsResult = $true }
+    [pscustomobject]@{ Key = 'multi-provider'; Script = 'tests/verify-multi-provider-round.ps1'; EmitsResult = $true }
     [pscustomobject]@{ Key = 'command-adapter'; Script = 'tests/verify-command-adapter.ps1'; EmitsResult = $false }
 )
 $gateByFile = @{}

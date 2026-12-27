@@ -120,6 +120,20 @@ pwsh -File patrol-loop.ps1 -TasksFile sample-tasks.json -Once -DryRun
 > 版本更新后先跑这条链路再谈别的：`due=1/3 disabled=2` 是「装好了」的硬信号——
 > `due` 数对得上、`disabled` 数也对得上，才说明调度层读懂了这一版的分档语义。
 
+### 一轮读多个源
+
+`-Adapters` 可一轮装配多个 provider（逗号分隔，优先于同样支持逗号分隔的 `$env:PATROL_ADAPTER`；单值行为不变）：
+
+```powershell
+pwsh -File scripts/patrol-loop.ps1 -Adapters 'bitable,local-json' -Once -DryRun
+```
+
+三点口径：
+
+1. 行级 provider 归属是轮次层注入的**运行时字段**，不进 item 契约（`schemas/item.schema.json` 仍不写 provider，兄弟仓不受影响）。
+2. digest 顶层多带 `providers` 数组，逐行多带 `provider`（`method` 在单 provider 时仍是那个名字，多家时是逗号拼的名字）；运行态键为 `provider|id`，兼容读只有 id 的旧格式。
+3. 写回多 provider 时 `-Target` 用 `providerA=目标A,providerB=目标B` 映射（单值 `base/table` 仍供单 provider 使用）；多 provider 却给单值、或映射漏了某家即 `exit 2` 拒绝出计划（写手零调用）——宁可不做也不写错表。
+
 ### 巡检间隔：`0` / 空 = 停跑
 
 `intervalMin`（源列 `巡检间隔(分钟)`）只有**正数**才参与调度：
@@ -222,6 +236,7 @@ pwsh -NoProfile -File scripts/patrol-writeback.ps1 -DigestPath <digest> -Target 
   确定性/敏感性、重放与内容去重不写、写手报失败/非 JSON/漏报 -> `exit 1` 且失败行不入账、账本损坏 -> `exit 2`；
   provider 能力槽的「能力声明门 × 配置门」四象限各真跑一次 `-Apply`，只有双门全开才写；
   默认停跑行归 `parked`：不进 apply、不进 pending、不生成幂等键、不入账本；显式 `-Force` 才放行停跑行的人工写回，plan 保留 `scheduleState` 标签）。
+- **多 provider 轮次**：`tests/verify-multi-provider-round.ps1`（21 条断言，零凭据零网络）：`-Adapters 'local-json,csv-file'` 一轮读两家 → digest 带 `providers` 数组且每行带 `provider` 归属；运行态键是 `provider|id`（旧格式只有 id 的记录仍能读，撞车时不套用 legacy 键）；写回按 provider 分组，一家一单、同名 id 两家的幂等键分开；多 provider 却只给一个 `-Target`、或映射漏了某家 → `exit 2` 且写手零调用（宁可不做，也不写错表）。
 - **目标闸门**：`scripts/patrol-writeback.ps1` 的 `-Target` 必填（缺则 `exit 2`），且 provider 通道落笔时由
   provider 拿它与配置里的真实目标（bitable 是 `base_token` + `table_ids.tasks`）逐字比对，不一致即停手
   （零命令发出、零入账本）——真正写哪张表由配置决定，而幂等键按 `-Target` 算，两者脱节就等于绕过幂等保护。

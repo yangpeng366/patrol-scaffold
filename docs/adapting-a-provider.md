@@ -224,7 +224,7 @@ threadId=(null)  fake=False  lastRun=(null)
 | 命令级重试 / 限流 / 熔断 | ✅ | | 属于源的脾气，留在 adapter |
 | 源里多一个字段，想带进 digest | ✅ | | `additionalProperties: true`，归一后原样保留 |
 | 想给 item 增加**必填**字段或改字段类型 | | ✅ | `schemas/item.schema.json` 是契约，跨仓同源（`verify-item-contract-parity`） |
-| 一轮里同时读两个源（A 源的任务派到 B 源回写） | | ✅ | 调度器一轮只装一个 provider；这是架构级需求 |
+| 一轮里同时读两个源（A 源的任务派到 B 源回写） | ✅ | | 现在**不用动核心**了：`scripts/patrol-loop.ps1` 的 `-Adapters`（逗号分隔）或 `$env:PATROL_ADAPTER`（逗号分隔）即可一轮读多源，行级 provider 归属由轮次层注入，item 契约一字未改（`schemas/item.schema.json` 仍不写 provider） |
 | 新增一个能力槽（通知、审批…） | | ✅ | 装配层只认 `optional.syncBack`（写）与 `optional.targetIdentity`（只读）两个槽 |
 | 换 SKIP 判据（凭据键不叫 `configPath`） | | ✅ | `adapter-contract-test.ps1` 写死了键名 |
 | 让 provider 影响 due-list / 并发策略 | | ✅ | 那是第 2 层，适配器不该有话语权 |

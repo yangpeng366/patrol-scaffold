@@ -12,6 +12,15 @@
 $script:PatrolStateEncoding = [System.Text.UTF8Encoding]::new($false)
 $script:PatrolStateFields = @('lastRun', 'currentStage', 'achievement', 'threadId')
 
+# 运行态键：`provider|id`。provider 是**运行上下文**（这一轮是谁读的），不是源行自带的属性，
+# 所以不进 item 契约（`schemas/item.schema.json` 一个字都不动，跨仓两道闸门不受影响）。
+# 旧格式（只有 id、没有 provider）的记录**照样能读**：键里没有 `|` 就是 legacy，见 Read-PatrolState。
+function Get-PatrolStateKey {
+    param([string]$Provider, [string]$Id)
+    if ([string]::IsNullOrWhiteSpace($Provider)) { return $Id }
+    return "$Provider|$Id"
+}
+
 function Get-PatrolStatePath {
     param([Parameter(Mandatory)][string]$BaseDir)
     $stateDir = Join-Path $BaseDir 'state'
@@ -35,8 +44,13 @@ function Read-PatrolState {
             if ($null -eq $entry) { continue }
             $id = [string]$entry.id
             if ([string]::IsNullOrWhiteSpace($id)) { continue }
+            # 旧格式记录没有 provider 字段（写一律新格式，读兼容旧格式）。
+            $provider = ''
+            $providerProp = $entry.PSObject.Properties['provider']
+            if ($providerProp) { $provider = [string]$providerProp.Value }
 
             $record = @{}
+            if (-not [string]::IsNullOrWhiteSpace($provider)) { $record['provider'] = $provider }
             foreach ($field in $script:PatrolStateFields) {
                 $prop = $entry.PSObject.Properties[$field]
                 $value = if ($prop) { $prop.Value } else { $null }
@@ -45,7 +59,7 @@ function Read-PatrolState {
                 if ($value -is [datetime]) { $value = $value.ToString('o') }
                 $record[$field] = $value
             }
-            $state[$id] = $record
+            $state[(Get-PatrolStateKey -Provider $provider -Id $id)] = $record
         }
     } catch {
         Write-Warning "Read-PatrolState: failed to parse '$Path': $($_.Exception.Message)"
@@ -59,15 +73,37 @@ function Merge-PatrolState {
     $merged = New-Object System.Collections.Generic.List[object]
     if ($null -eq $Items) { return }
     if ($null -eq $State) { $State = @{} }
+    # legacy 归属统计：同一个 id 在本轮出现几次？只有**不撞车**的 legacy 键才敢套用——
+    # 撞车时归属未知，宁可当「没跑过」也不猜（猜错的后果是把别家的运行态写到这一行上）。
+    $idCounts = @{}
+    foreach ($probe in @($Items)) {
+        if ($null -eq $probe) { continue }
+        $probeId = [string]$probe.id
+        if ([string]::IsNullOrWhiteSpace($probeId)) { continue }
+        $idCounts[$probeId] = 1 + [int]($idCounts[$probeId])
+    }
 
     foreach ($item in @($Items)) {
         if ($null -eq $item) { continue }
         $id = [string]$item.id
 
-        if (-not [string]::IsNullOrWhiteSpace($id) -and
-            ($State -is [System.Collections.IDictionary]) -and
-            $State.Contains($id)) {
-            $record = $State[$id]
+        $provider = ''
+        $providerProp = $item.PSObject.Properties['provider']
+        if ($providerProp) { $provider = [string]$providerProp.Value }
+
+        $stateKey = $null
+        if (-not [string]::IsNullOrWhiteSpace($id) -and ($State -is [System.Collections.IDictionary])) {
+            $composite = Get-PatrolStateKey -Provider $provider -Id $id
+            if ($State.Contains($composite)) {
+                $stateKey = $composite
+            }
+            elseif ($provider -and [int]($idCounts[$id]) -eq 1 -and $State.Contains($id)) {
+                # legacy 键（只有 id）：本轮该 id 不撞车时才敢套用。
+                $stateKey = $id
+            }
+        }
+        if ($null -ne $stateKey) {
+            $record = $State[$stateKey]
             if ($null -ne $record) {
                 foreach ($field in $script:PatrolStateFields) {
                     $value = $null
@@ -122,7 +158,12 @@ function Save-PatrolState {
         $id = [string]$item.id
         if ([string]::IsNullOrWhiteSpace($id)) { continue }
 
+        $provider = ''
+        $providerProp = $item.PSObject.Properties['provider']
+        if ($providerProp) { $provider = [string]$providerProp.Value }
+
         $record = [ordered]@{ id = $id }
+        if (-not [string]::IsNullOrWhiteSpace($provider)) { $record['provider'] = $provider }
         foreach ($field in $script:PatrolStateFields) {
             $value = $null
             if ($item -is [System.Collections.IDictionary]) {
@@ -137,7 +178,7 @@ function Save-PatrolState {
         $records.Add([pscustomobject]$record)
     }
 
-    $sorted = @($records | Sort-Object -Property id)
+    $sorted = @($records | Sort-Object -Property @{ Expression = { "$($_.provider)|$($_.id)" } })
     $json = if ($sorted.Count -eq 0) { '[]' } else { $sorted | ConvertTo-Json -Depth 6 -AsArray }
 
     $tmp = "$Path.tmp"

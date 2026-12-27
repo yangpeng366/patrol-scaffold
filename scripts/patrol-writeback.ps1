@@ -250,7 +250,7 @@ function New-Payload {
 }
 
 function New-WritebackPlan {
-    param($Digest, [string]$ProviderName, [string]$TargetName, $State, $Ledger, [switch]$Force)
+    param($Digest, [string]$ProviderName, [string]$TargetName, $State, $Ledger, [switch]$Force, $Targets)
     $byKey = @{}
     foreach ($e in @($Ledger.entries)) { $byKey[[string](Get-PropValue $e 'key')] = $e }
     $lastApplied = @{}
@@ -258,12 +258,23 @@ function New-WritebackPlan {
         $itemId = [string](Get-PropValue $e 'itemId')
         if ([string]::IsNullOrWhiteSpace($itemId)) { continue }
         $appliedAt = [string](Get-PropValue $e 'appliedAt')
-        if (-not $lastApplied.ContainsKey($itemId) -or [string]::CompareOrdinal($appliedAt, [string](Get-PropValue $lastApplied[$itemId] 'appliedAt')) -gt 0) {
-            $lastApplied[$itemId] = $e
+        # 跨 provider 同名 id 不互相覆盖：键带 provider 维度。
+        $entryProvider = [string](Get-PropValue $e 'provider')
+        $entryKey = if ([string]::IsNullOrWhiteSpace($entryProvider)) { $itemId } else { "$entryProvider|$itemId" }
+        if (-not $lastApplied.ContainsKey($entryKey) -or [string]::CompareOrdinal($appliedAt, [string](Get-PropValue $lastApplied[$entryKey] 'appliedAt')) -gt 0) {
+            $lastApplied[$entryKey] = $e
         }
     }
 
     $stamp = [string](Get-PropValue $Digest 'stamp')
+    # 同一个 id 在本轮出现几次？legacy 键（只有 id）只在**不撞车**时才敢套用。
+    $idCounts = @{}
+    foreach ($probe in @(Get-PropValue $Digest 'items')) {
+        if ($null -eq $probe) { continue }
+        $probeId = [string](Get-PropValue $probe 'id')
+        if ([string]::IsNullOrWhiteSpace($probeId)) { continue }
+        $idCounts[$probeId] = 1 + [int]($idCounts[$probeId])
+    }
     $rows = @()
     $counts = [ordered]@{ apply = 0; replay = 0; unchanged = 0; empty = 0; parked = 0; noid = 0; total = 0 }
     foreach ($item in @(Get-PropValue $Digest 'items')) {
@@ -272,7 +283,7 @@ function New-WritebackPlan {
         $id = [string](Get-PropValue $item 'id')
         if ([string]::IsNullOrWhiteSpace($id)) {
             $counts['noid']++
-            $rows += [pscustomobject]@{ id = ''; status = 'noid'; scheduleState = ''; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
+            $rows += [pscustomobject]@{ id = ''; status = 'noid'; scheduleState = ''; provider = $ProviderName; target = $TargetName; idempotencyKey = ''; payloadSha256 = ''; fields = @() }
             continue
         }
 
@@ -280,6 +291,15 @@ function New-WritebackPlan {
             -IntervalRaw (Get-PropValue $item 'intervalMin') `
             -Stated ([string](Get-PropValue $item 'scheduleState'))
         $scheduleState = $schedule.State
+
+        # 行级归属：行里的 provider 优先；没有就退回整份的 provider（legacy 单 provider digest）。
+        # target 跟着 provider 走：多 provider 时每家一个目标，幂等键的 target 段因此也分开。
+        $rowProvider = [string](Get-PropValue $item 'provider')
+        if ([string]::IsNullOrWhiteSpace($rowProvider)) { $rowProvider = $ProviderName }
+        $rowTarget = $TargetName
+        if ($Targets -is [System.Collections.IDictionary] -and $Targets.Contains($rowProvider)) {
+            $rowTarget = [string]$Targets[$rowProvider]
+        }
 
         # 停跑行：intervalMin 为 0 / 空 / 缺列 / 负数 → 本轮不写（状态 parked）。
         # 判据与调度层逐字同构（ConvertTo-PatrolInterval + $null / <=0），一份词表事实源，不抄第二份。
@@ -291,28 +311,38 @@ function New-WritebackPlan {
             $counts['parked']++
             $rows += [pscustomobject]@{
                 id = $id; status = 'parked'; scheduleState = $scheduleState
+                provider = $rowProvider; target = $rowTarget
                 idempotencyKey = ''; payloadSha256 = ''; fields = @()
             }
             continue
         }
 
-        $stateRec = if ($State.ContainsKey($id)) { $State[$id] } else { $null }
+        # 运行态键：provider|id。旧格式（只有 id）兼容读——且只在 id 不撞车时套用。
+        $stateRec = $null
+        $stateKey = if ([string]::IsNullOrWhiteSpace($rowProvider)) { $id } else { "$rowProvider|$id" }
+        if ($State.ContainsKey($stateKey)) {
+            $stateRec = $State[$stateKey]
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($rowProvider) -and [int]($idCounts[$id]) -eq 1 -and $State.ContainsKey($id)) {
+            $stateRec = $State[$id]
+        }
         $payload = New-Payload -DigestItem $item -StateRecord $stateRec
         if ($payload.Fields.Count -eq 0) {
             $counts['empty']++
             $rows += [pscustomobject]@{
                 id = $id; status = 'empty'; scheduleState = $scheduleState
+                provider = $rowProvider; target = $rowTarget
                 idempotencyKey = ''; payloadSha256 = $payload.Sha256; fields = @()
             }
             continue
         }
-        $keySource = 'v1|{0}|{1}|{2}|{3}|{4}' -f $ProviderName, $TargetName, $stamp, $id, $payload.Json
+        $keySource = 'v1|{0}|{1}|{2}|{3}|{4}' -f $rowProvider, $rowTarget, $stamp, $id, $payload.Json
         $key = Get-Sha256Hex -Text $keySource
         $status = 'apply'
         if ($byKey.ContainsKey($key)) {
             $status = 'replay'
         }
-        elseif ($lastApplied.ContainsKey($id) -and [string](Get-PropValue $lastApplied[$id] 'payloadSha256') -eq $payload.Sha256) {
+        elseif ($lastApplied.ContainsKey($stateKey) -and [string](Get-PropValue $lastApplied[$stateKey] 'payloadSha256') -eq $payload.Sha256) {
             $status = 'unchanged'
         }
         $counts[$status]++
@@ -320,6 +350,8 @@ function New-WritebackPlan {
             id             = $id
             status         = $status
             scheduleState  = $scheduleState
+            provider       = $rowProvider
+            target         = $rowTarget
             idempotencyKey = $key
             payloadSha256  = $payload.Sha256
             fields         = @($payload.Fields.Keys)
@@ -340,13 +372,26 @@ function Write-PlanFile {
         $entry = [ordered]@{
             id             = $row.id
             status         = $row.status
+            provider       = if ($row.PSObject.Properties['provider']) { $row.provider } else { '' }
+            target         = if ($row.PSObject.Properties['target']) { $row.target } else { '' }
             scheduleState  = if ($row.PSObject.Properties['scheduleState']) { $row.scheduleState } else { '' }
             idempotencyKey = $row.idempotencyKey
             payloadSha256  = $row.payloadSha256
             fields         = @($row.fields)
         }
         if ($row.PSObject.Properties['payload'] -and $row.payload) { $entry['payload'] = $row.payload }
-        if ($Results -and $Results.ContainsKey($row.id)) { $entry['result'] = $Results[$row.id] }
+        # 逐行结果：$Results 可能按 provider 分组（provider -> { id -> result }），先按 provider 取再退回平铺键。
+        $rowProvider = if ($row.PSObject.Properties['provider'] -and $row.provider) { [string]$row.provider } else { '' }
+        $resultValue = $null
+        if ($Results -is [System.Collections.IDictionary]) {
+            if ($rowProvider -and $Results.Contains($rowProvider) -and $Results[$rowProvider] -is [System.Collections.IDictionary] -and $Results[$rowProvider].Contains($row.id)) {
+                $resultValue = $Results[$rowProvider][$row.id]
+            }
+            elseif ($Results.Contains($row.id)) {
+                $resultValue = $Results[$row.id]
+            }
+        }
+        if ($null -ne $resultValue) { $entry['result'] = $resultValue }
         $items += $entry
     }
     $doc = [ordered]@{
@@ -468,6 +513,22 @@ if ([string]::IsNullOrWhiteSpace($stamp)) { Stop-Usage "digest 缺 stamp: $Diges
 $providerName = if ($Provider) { $Provider } else { [string](Get-PropValue $digest 'method') }
 if ([string]::IsNullOrWhiteSpace($providerName)) { Stop-Usage "digest 缺 method 且未给 -Provider: $DigestPath" }
 
+# 本轮有哪些 provider：行级 provider 优先；一行都没有的（legacy digest）退回 method。
+# digest 说多家但行里没有归属 = 没法判断每行该回哪张表 -> 拒绝出计划（宁可不做）。
+$digestProviders = @()
+foreach ($item in @(Get-PropValue $digest 'items')) {
+    if ($null -eq $item) { continue }
+    $rowProviderName = [string](Get-PropValue $item 'provider')
+    if ([string]::IsNullOrWhiteSpace($rowProviderName)) { continue }
+    if (@($digestProviders | Where-Object { $_ -eq $rowProviderName }).Count -eq 0) { $digestProviders += $rowProviderName }
+}
+if ($digestProviders.Count -eq 0) {
+    if ($providerName.Contains(',')) {
+        Stop-Usage "digest 说有多家 provider（method=$providerName）但行里没有 provider 归属：$DigestPath。归属不明就不写。"
+    }
+    $digestProviders = @($providerName)
+}
+
 # state：只读、缺文件按「没有运行态」处理（与 patrol-state.ps1 的 Read-PatrolState 一致）
 $stateById = @{}
 if (Test-Path -LiteralPath $StateFile -PathType Leaf) {
@@ -479,18 +540,57 @@ $ledger = Read-WritebackLedger -Path $LedgerFile
 
 # 目标自检：-Target 与 provider 配置里的真实目标必须逐字一致（preview 档也要拦）。
 # 不一致是「参数给错了」（用法错误）-> exit 2；拿不到身份则降级放行并打 NOTICE。
-$targetCheck = Test-WritebackTargetIdentity -ProviderName $providerName -Target $Target
-if ($targetCheck.State -eq 'mismatch') {
-    Stop-Usage ("-Target 与 provider 配置里的真实目标不一致：-Target={0}，真实目标={1}（{2}）。不一致就停手，不出计划、不写远端。" -f $Target, $targetCheck.Target, $targetCheck.Reason)
+# -Target 两种形态：单值 'base/table'（单 provider，与 0.3.0 一字不差）；
+# 映射 'providerA=目标A,providerB=目标B'（多 provider，每家一个）。
+# 只有当映射的键**正好是本轮的 provider** 时才按映射解释；否则整串当单值。
+$parsedTargets = @{}
+foreach ($segment in ([string]$Target -split ',')) {
+    $seg = $segment.Trim()
+    if ($seg -eq '') { continue }
+    $eq = $seg.IndexOf('=')
+    if ($eq -le 0) { continue }
+    $segKey = $seg.Substring(0, $eq).Trim()
+    $segVal = $seg.Substring($eq + 1).Trim()
+    if ($segKey -eq '' -or $segVal -eq '') { continue }
+    $parsedTargets[$segKey] = $segVal
 }
-if ($targetCheck.State -eq 'match') {
-    Write-Host ("[target] 已核对：{0}" -f $targetCheck.Target)
+$targetMap = ($parsedTargets.Count -gt 0) -and (@($digestProviders | Where-Object { $parsedTargets.ContainsKey($_) }).Count -eq $digestProviders.Count)
+$targets = @{}
+if ($digestProviders.Count -eq 1) {
+    $only = $digestProviders[0]
+    $targets[$only] = if ($targetMap) { [string]$parsedTargets[$only] } else { [string]$Target }
 }
 else {
-    Write-Host ("[target] 未核对（{0}）——本次不校验 -Target" -f $targetCheck.Reason)
+    if (-not $targetMap) {
+        Stop-Usage ("多 provider 写回必须逐家给目标：-Target 形如 'providerA=目标A,providerB=目标B'（本轮 provider：{0}）。宁可不做，也不写错表。" -f ($digestProviders -join ', '))
+    }
+    foreach ($p in $digestProviders) { $targets[$p] = [string]$parsedTargets[$p] }
+}
+
+foreach ($p in $digestProviders) {
+    $pTarget = [string]$targets[$p]
+    $targetCheck = Test-WritebackTargetIdentity -ProviderName $p -Target $pTarget
+    if ($targetCheck.State -eq 'mismatch') {
+        Stop-Usage ("-Target 与 provider '{0}' 配置里的真实目标不一致：-Target={1}，真实目标={2}（{3}）。不一致就停手，不出计划、不写远端。" -f $p, $pTarget, $targetCheck.Target, $targetCheck.Reason)
+    }
+    if ($targetCheck.State -eq 'match') {
+        if ($digestProviders.Count -eq 1) {
+            Write-Host ("[target] 已核对：{0}" -f $targetCheck.Target)
+        } else {
+            Write-Host ("[target] 已核对：{0} <- {1}" -f $p, $targetCheck.Target)
+        }
+    }
+    else {
+        if ($digestProviders.Count -eq 1) {
+            Write-Host ("[target] 未核对（{0}）——本次不校验 -Target" -f $targetCheck.Reason)
+        } else {
+            Write-Host ("[target] 未核对（{0}）——provider {1} 本次不校验 -Target" -f $targetCheck.Reason, $p)
+        }
+    }
 }
 $ledgerBefore = @($ledger.entries).Count
-$plan = New-WritebackPlan -Digest $digest -ProviderName $providerName -TargetName $Target -State $stateById -Ledger $ledger -Force:$Force
+$planTargetLabel = if ($digestProviders.Count -eq 1) { [string]$Target } else { 'per-provider' }
+$plan = New-WritebackPlan -Digest $digest -ProviderName $providerName -TargetName $planTargetLabel -State $stateById -Ledger $ledger -Force:$Force -Targets $targets
 
 $mode = if ($Apply) { 'apply' } else { 'preview' }
 Write-Host ("[plan] {0} force={1} stamp={2} provider={3} target={4} items={5} apply={6} replay={7} unchanged={8} empty={9} parked={10} noid={11}" -f `
@@ -501,7 +601,14 @@ foreach ($row in @($plan.items)) {
     $keyShort = if ($row.idempotencyKey) { $row.idempotencyKey.Substring(0, 12) } else { '-' }
     $fieldText = if (@($row.fields).Count -gt 0) { @($row.fields) -join ',' } else { '-' }
     $scheduleText = if ($row.PSObject.Properties['scheduleState'] -and $row.scheduleState) { $row.scheduleState } else { '-' }
-    Write-Host ("[plan] {0,-9} {1,-24} schedule={2,-7} key={3} fields={4}" -f $row.status, $row.id, $scheduleText, $keyShort, $fieldText)
+    if ($digestProviders.Count -gt 1) {
+        # 多 provider 时人看的行必须说清「这行回哪一家」，否则审阅时分不清同名 id。
+        $providerText = if ($row.PSObject.Properties['provider'] -and $row.provider) { [string]$row.provider } else { '-' }
+        Write-Host ("[plan] {0,-9} {1,-24} provider={2,-12} schedule={3,-7} key={4} fields={5}" -f $row.status, $row.id, $providerText, $scheduleText, $keyShort, $fieldText)
+    }
+    else {
+        Write-Host ("[plan] {0,-9} {1,-24} schedule={2,-7} key={3} fields={4}" -f $row.status, $row.id, $scheduleText, $keyShort, $fieldText)
+    }
 }
 
 if (-not $Apply) {
@@ -511,25 +618,41 @@ if (-not $Apply) {
     exit 0
 }
 
-$results = Invoke-PlanWriter -Plan $plan -Writer $WriterScript -ProviderName $providerName
+# 按 provider 分组派发：每家一份子计划（自己的 provider 名、自己的 target）。
+# 一家的目标不会串到另一家；单 provider 时只分到一个组，行为与 0.3.0 一致。
+$results = @{}
+$planGroups = @{}
+foreach ($row in @($plan.items | Where-Object { $_.status -eq 'apply' })) {
+    $groupKey = if ($row.PSObject.Properties['provider'] -and $row.provider) { [string]$row.provider } else { $providerName }
+    if (-not $planGroups.ContainsKey($groupKey)) { $planGroups[$groupKey] = New-Object System.Collections.Generic.List[object] }
+    $planGroups[$groupKey].Add($row) | Out-Null
+}
+foreach ($groupKey in @($planGroups.Keys | Sort-Object)) {
+    $groupRows = @($planGroups[$groupKey].ToArray())
+    $groupTarget = if ($groupRows[0].PSObject.Properties['target'] -and $groupRows[0].target) { [string]$groupRows[0].target } else { [string]$Target }
+    $subPlan = [pscustomobject]@{ stamp = $plan.stamp; provider = $groupKey; target = $groupTarget; items = $groupRows }
+    $results[$groupKey] = Invoke-PlanWriter -Plan $subPlan -Writer $WriterScript -ProviderName $groupKey
+}
 $failures = 0
 $applied = 0
 foreach ($row in @($plan.items)) {
     if ($row.status -ne 'apply') { continue }
-    $res = $results[$row.id]
+    $rowProviderKey = if ($row.PSObject.Properties['provider'] -and $row.provider) { [string]$row.provider } else { $providerName }
+    $res = $null
+    if ($results.ContainsKey($rowProviderKey)) { $res = $results[$rowProviderKey][$row.id] }
     if ($null -eq $res) { $res = @{ ok = $false; reason = '未收到写入结果' } }
     if ($res.ok) {
         $applied++
         $ledger.entries += [pscustomobject][ordered]@{
             key           = $row.idempotencyKey
-            provider      = $plan.provider
-            target        = $plan.target
+            provider      = $rowProviderKey
+            target        = if ($row.PSObject.Properties['target'] -and $row.target) { $row.target } else { $plan.target }
             itemId        = $row.id
             stamp         = $plan.stamp
             payloadSha256 = $row.payloadSha256
             fields        = @($row.fields)
             appliedAt     = [DateTime]::UtcNow.ToString('o')
-            writer        = if ($WriterScript) { $WriterScript } else { "provider:$providerName" }
+            writer        = if ($WriterScript) { $WriterScript } else { "provider:$rowProviderKey" }
         }
         Write-Host ("[apply] ok       {0,-24} key={1}" -f $row.id, $row.idempotencyKey.Substring(0, 12))
     }

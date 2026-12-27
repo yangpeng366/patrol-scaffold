@@ -269,7 +269,7 @@ pwsh -NoProfile -File tests/verify-adapter-spec.ps1
 
 - `adapter-contract-test.ps1`：`Get-ChildItem adapters -Filter *.adapter.json` → 逐个跑，无需改代码；
 - `verify-adapter-spec.ps1`：同样扫目录，并先统计一遍 provider 出现次数以判唯一（`E-DUP`）；
-- `patrol-loop.ps1`：不列 provider，只读 `$env:PATROL_ADAPTER`，缺省 `local-json`；
+- `patrol-loop.ps1`：不列 provider，读 `$env:PATROL_ADAPTER`（现在支持逗号分隔多值）或 `-Adapters` 参数（参数优先于环境变量），缺省 `local-json`；单值行为不变；
 - `Get-PatrolAdapterDescriptor`：按 `<provider>.adapter.json` 单点取文件。
 
 所以「登记」= **放一个 `adapters/<name>.adapter.json` 且 `provider` 字段等于文件名**，仅此一步。

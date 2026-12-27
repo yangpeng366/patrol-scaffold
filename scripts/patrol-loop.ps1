@@ -12,6 +12,7 @@
 #>
 param(
     [string]$TasksFile = (Join-Path $PSScriptRoot 'sample-tasks.json'),
+    [string]$Adapters = '',   # 逗号分隔的 provider 列表（给了就盖过 $env:PATROL_ADAPTER；单值行为不变）
     [string]$BitableConfigPath = '',  # required when PATROL_ADAPTER=bitable,
     [int]$MaxChildren = 2,
     [int]$RoundTimeoutSec = 120,
@@ -26,15 +27,25 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding 
 . (Join-Path $PSScriptRoot 'patrol-provider.ps1')
 . (Join-Path $PSScriptRoot 'patrol-state.ps1')
 . (Join-Path $PSScriptRoot 'patrol-schedule.ps1')
-$AdapterName = if($env:PATROL_ADAPTER){ $env:PATROL_ADAPTER } else { 'local-json' }
+# provider 列表：参数优先，其次环境变量，最后默认 local-json；逗号分隔多值。
+# 单值时与旧行为逐字一致（一个 provider、method 就是那个名字）。
+$providerList = @()
+$rawAdapters = if(-not [string]::IsNullOrWhiteSpace($Adapters)){ $Adapters } elseif($env:PATROL_ADAPTER){ $env:PATROL_ADAPTER } else { 'local-json' }
+foreach ($raw in ([string]$rawAdapters -split ',')) {
+    $rawName = ([string]$raw).Trim()
+    if ([string]::IsNullOrWhiteSpace($rawName)) { continue }
+    if (@($providerList | Where-Object { $_ -eq $rawName }).Count -gt 0) { continue }
+    $providerList += $rawName
+}
+# digest.method：单 provider 时就是那个名字（老下游照读）；多家时是逗号拼的名字——
+# 老写回层拿它当 provider 名去装配会直接失败（fail-closed），不会把某家的行送进别家。
+$AdapterName = if ($providerList.Count -eq 1) { $providerList[0] } else { ($providerList -join ',') }
 # Jev 影子层是可选组件（本地业务扩展），不在本仓分发；缺它则本仓仍可独立运行。
 $JevShadowLib = Join-Path $PSScriptRoot 'JevShadow.ps1'
 $JevShadowAvailable = Test-Path -LiteralPath $JevShadowLib
 if($JevShadowAvailable){ . $JevShadowLib }
 $JevDecisionEndpoint = Join-Path $PSScriptRoot 'Invoke-ItemJevDecision.ps1'
 $JevDecisionAvailable = Test-Path -LiteralPath $JevDecisionEndpoint
-# 装配源适配器：换 provider = 换 adapters/<name>.adapter.json，本文件不改。
-$Provider = Import-PatrolProvider -Provider $AdapterName -Values @{ tasksFile = $TasksFile; configPath = $BitableConfigPath }
 $JevShadowConfig = @{ enabled = $false }
 if($JevShadowConfigPath -and (Test-Path -LiteralPath $JevShadowConfigPath)){ $JevShadowConfig = Get-Content -LiteralPath $JevShadowConfigPath -Raw | ConvertFrom-Json }
 $JevDecisionConfigPath = if($env:JEV_DECISION_CONFIG_PATH){ $env:JEV_DECISION_CONFIG_PATH } else { Join-Path $PSScriptRoot '..\\config\\jev-decision.json' }
@@ -55,7 +66,34 @@ try {
 try {
     $roundStart = Get-Date
     $stamp = $roundStart.ToString('yyyyMMdd-HHmmss')
-    $items = @(Get-PatrolProviderItems -Provider $Provider)
+    # ---- 逐个 provider 装配 + 拉行：一家坏了只这家 SKIP，其余照跑 ----
+    # 装配源适配器：换 provider = 换 adapters/<name>.adapter.json，本文件不改。
+    $items = New-Object System.Collections.Generic.List[object]
+    $providerStatus = New-Object System.Collections.Generic.List[object]
+    foreach ($providerName in $providerList) {
+        $skipReason = ''
+        $rows = @()
+        try {
+            $providerObj = Import-PatrolProvider -Provider $providerName -Values @{ tasksFile = $TasksFile; configPath = $BitableConfigPath }
+            $rows = @(Get-PatrolProviderItems -Provider $providerObj)
+        } catch {
+            $skipReason = $_.Exception.Message
+        }
+        foreach ($row in $rows) {
+            if ($null -eq $row) { continue }
+            # 行级归属：provider 是运行上下文（这一轮是谁读的），不进 item 契约。
+            $row | Add-Member -NotePropertyName provider -NotePropertyValue $providerName -Force
+            $items.Add($row) | Out-Null
+        }
+        $providerStatus.Add([pscustomobject]@{ provider = $providerName; state = $(if ($skipReason) { 'skip' } else { 'ok' }); reason = $skipReason; rows = @($rows).Count }) | Out-Null
+        if ($skipReason) { Write-Host "[skip] provider=$providerName reason=$skipReason" }
+    }
+    # 一家都没跑起来 = 整轮失败（与旧行为一致：单家挂掉会抛错退出）。
+    if (@($providerStatus | Where-Object { $_.state -eq 'ok' }).Count -eq 0) {
+        Write-Host "[fail] 没有一个 provider 跑起来"
+        exit 1
+    }
+    $items = @($items.ToArray())
     $state = Read-PatrolState -Path $StateFile
     $items = @(Merge-PatrolState -Items $items -State $state)
     $PriorityOrder = @{ 'P0' = 0; 'P1' = 1; 'P2' = 2 }
@@ -76,13 +114,14 @@ try {
         if (((Get-Date) - $roundStart).TotalSeconds -gt $RoundTimeoutSec) { Write-Host '[warn] round timeout'; break }
         while (($jobs.Count -lt $MaxChildren) -and ($idx -lt $dueArr.Count)) {
             $it = $dueArr[$idx]; $idx++
-            $job = Start-Job -Name "patrol-$($it.id)-$stamp" -ScriptBlock {
-                param($Id, $Title, $RepoPath, $Description, $NextStep, $DryRun)
+            $job = Start-Job -Name "patrol-$($it.provider)-$($it.id)-$stamp" -ScriptBlock {
+                param($Id, $Provider, $Title, $RepoPath, $Description, $NextStep, $DryRun)
                 $start = Get-Date
                 Start-Sleep -Milliseconds 150   # 模拟一段有界工作
                 if ($DryRun) {
                     return [pscustomobject]@{
                         id = $Id
+                        provider = $Provider
                         status = 'completed'
                         action = ''
                         currentStage = '完成(dry-run)'
@@ -97,7 +136,7 @@ try {
                 # if ($tid) { & codex exec --resume $tid "$prompt" } else { & codex exec "$prompt" }
                 # 把返回的 thread id 填到 threadId 回写；连续失败 N 次重置见 references/patrol-blueprint.md
                 throw 'real worker not implemented; pass -DryRun, or implement the codex exec hook here'
-            } -ArgumentList $it.id, $it.title, $it.repoPath, $it.description, $it.nextStep, $DryRun
+            } -ArgumentList $it.id, $it.provider, $it.title, $it.repoPath, $it.description, $it.nextStep, $DryRun
             $jobs.Add($job) | Out-Null
         }
         if ($jobs.Count -gt 0) {
@@ -108,7 +147,8 @@ try {
                     $res = $null
                     try { $res = Receive-Job -Job $j -Keep } catch { Write-Host "[worker] recv err $($j.Name): $($_.Exception.Message)" }
                     if ($j.State -eq 'Completed' -and $res) {
-                        $target = $items | Where-Object { $_.id -eq $res.id } | Select-Object -First 1
+                        # 按 provider+id 归位：跨 provider 同名 id 不会互相覆盖。
+                        $target = $items | Where-Object { $_.id -eq $res.id -and [string]$_.provider -eq [string]$res.provider } | Select-Object -First 1
                         if ($target) {
                             $target.currentStage = $res.currentStage
                             $target.achievement = $res.achievement
@@ -125,7 +165,7 @@ try {
                         }
                         Write-Host ("[worker] done {0} dur={1}s -> {2}" -f $res.id, $res.durationSec, $res.achievement)
                         $completed++
-                        $decisionItemJson = [ordered]@{ id = $target.id; title = $target.title; repoPath = $target.repoPath; description = $target.description; nextStep = $target.nextStep; priority = $target.priority; intervalMin = $target.intervalMin; threadId = $target.threadId; fake = $target.fake }
+                        $decisionItemJson = [ordered]@{ id = $target.id; provider = $target.provider; title = $target.title; repoPath = $target.repoPath; description = $target.description; nextStep = $target.nextStep; priority = $target.priority; intervalMin = $target.intervalMin; threadId = $target.threadId; fake = $target.fake }
                         $decisionItemPath = Join-Path $env:TEMP ("dec-item-" + [guid]::NewGuid().ToString("N") + ".json")
                         [System.IO.File]::WriteAllText($decisionItemPath, ($decisionItemJson | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
                         $decisionLogPath = Join-Path $env:TEMP ("dec-item-log-" + [guid]::NewGuid().ToString("N") + ".json")
@@ -158,14 +198,16 @@ try {
 
     # ---- 第6层 output: digest json + md + memory 追加 ----
     $digest = [pscustomobject]@{
-        stamp = $stamp; method = $AdapterName; dryRun = [bool]$DryRun
+        stamp = $stamp; method = $AdapterName; providers = @($providerList); dryRun = [bool]$DryRun
         totalItems = $items.Count; dueCount = $dueArr.Count
         completed = $completed; failed = $failed
-        items = @($items | Select-Object id, title, priority, intervalMin, scheduleState, currentStage, lastRun, achievement)
+        byProvider = @($providerStatus.ToArray())
+        items = @($items | Select-Object id, provider, title, priority, intervalMin, scheduleState, currentStage, lastRun, achievement)
     }
     $jpath = Join-Path $OutDir "patrol-$stamp.json"
     [System.IO.File]::WriteAllText($jpath, ($digest | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
     $md = "## 巡检 ($AdapterName$(if($DryRun){' dry-run'})) $stamp`n- 总计: $($items.Count) | 到期: $($dueArr.Count) | 完成: $completed | 失败: $failed`n"
+    foreach ($ps in @($providerStatus.ToArray())) { $md += "- provider $($ps.provider): $($ps.state) | 行 $($ps.rows)$(if($ps.reason){" | $($ps.reason)"})`n" }
     foreach ($it in $items) { $md += "- [$($it.priority)] $($it.title): $($it.currentStage)`n" }
     $mpath = Join-Path $OutDir "patrol-$stamp.md"
     [System.IO.File]::WriteAllText($mpath, $md, [System.Text.UTF8Encoding]::new($false))

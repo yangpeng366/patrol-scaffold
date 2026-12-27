@@ -25,7 +25,7 @@
 
 ---
 
-## 1. 发布前门禁（二十四条，全绿才算候选）
+## 1. 发布前门禁（二十五条，全绿才算候选）
 
 在仓库根执行，全部要求 **PowerShell 7（pwsh）**、离线、不读凭据。
 
@@ -47,6 +47,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1
 # 语义与口径漂移
 pwsh -NoProfile -File tests/verify-disabled-scheduling.ps1
 pwsh -NoProfile -File tests/verify-writeback-plan.ps1
+pwsh -NoProfile -File tests/verify-multi-provider-round.ps1   # 多 provider 轮次（21 条断言）
 pwsh -NoProfile -File tests/verify-doc-gate-claims.ps1
 pwsh -NoProfile -File tests/verify-doc-commands.ps1
 pwsh -NoProfile -File tests/verify-interval-zero-claims.ps1
@@ -114,6 +115,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-bitable-live.ps1` | `summary pass=34 skip=1 fail=0`（`-Live` 段需本机 lark-cli 凭据，默认离线档只跑自测；skip 是那一段） | `fail>0`（缺凭据只 SKIP，不算红） |
 | `verify-disabled-scheduling.ps1` | `summary pass=32 fail=0` + `summary selftest fail=0` + `RESULT: PASS` | `fail>0` 或 `selftest fail>0` |
 | `verify-writeback-plan.ps1` | `summary pass=73 fail=0` + `RESULT: PASS` | `fail>0` |
+| `verify-multi-provider-round.ps1` | `summary pass=21 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-gate-claims.ps1` | `summary pass=20 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-doc-commands.ps1` | `summary pass=10 fail=0` + `RESULT: PASS` | `fail>0`（文档里的命令示例用了脚本 `param()` 不接受的参数即红，点名 `file:line`） |
 | `verify-interval-zero-claims.ps1` | `summary pass=38 fail=0` + `RESULT: PASS` | `fail>0` |
@@ -123,7 +125,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
 | `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
-| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.3.0 受控文件 81，干净安装即 `checked=81 ok=81`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
+| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.4.0 受控文件 82，干净安装即 `checked=82 ok=82`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
 | `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-ci-gate-parity.ps1` | `summary pass=12 fail=0` + `RESULT: PASS` | `fail>0`（CI 与本清单不同源即红，并点名差哪一道） |
 | `verify-release-readiness.ps1` | `summary pass=18 skip=0 fail=0` + `RESULT: PASS`（CI 浅克隆下 C 组一条 SKIP → `pass=17 skip=1 fail=0`） | `fail>0`（版本 / 受控文件数 / 归档记录 / §6 tag 名任一处口径打架即红） |
@@ -464,7 +466,7 @@ pwsh -NoProfile -File <repo>\scripts\sync-install.ps1 -InstalledPath $skillDir  
 pwsh -NoProfile -File <repo>\tests\verify-install-sync.ps1
 ```
 
-- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.3.0 为 81；
+- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.4.0 为 82；
   少装一个文件会变成 `missing` 并 `fail=1`）。`ok` 只数**受控文件**里没被点名的个数，清单外多出的
   `extra` 不计入——所以装了本地扩展时 `ok` 仍等于 `checked`，不会出现负数。`N` 随 HEAD 增长，**别把它当常量背**——对不上就先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`exit 1`**：有漂移，逐条 `[FAIL] <kind> <path>` 点名。`kind` 只有六种：`missing`（缺文件）、

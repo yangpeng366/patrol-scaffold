@@ -297,3 +297,11 @@ pwsh -NoProfile -File tests/verify-install-sync.ps1              # 安装同步�
 **症状**：`npx skills add <repo>` 报 engines 错，装不上。
 **原因**：`skills` CLI 的 `engines` 要求 node ≥ 22.20（本机 node 22.22.3 通过）。
 **对策**：node 版本不达标时改走手动归档安装（README §安装、升级与打包 里的 `Expand-Archive` + `Copy-Item` 三步）。复现：`node --version`（本机 v22.22.3 ≥ 22.20；本机 npx 不在 PATH，`npx skills add` 那条如实记 SKIP）。
+
+### 7.8 一轮读多源：归属是运行时字段，运行态键带 provider
+
+2026-12-27 已落地（方案 A，见 `docs/multi-provider-assembly-proposal.md`）。`scripts/patrol-loop.ps1` 的 `-Adapters`（逗号分隔，优先于同样支持逗号分隔的 `$env:PATROL_ADAPTER`）一轮装配多家，单值行为不变；新闸门 `tests/verify-multi-provider-round.ps1`（21 条断言）。
+
+1. **provider 归属是运行上下文，不进 item 契约**：由轮次层逐行注入运行时字段，`schemas/item.schema.json` 仍不写 provider，所以兄弟仓 dsh-patrol 不用改，`tests/verify-item-contract-parity.ps1` / `tests/verify-item-parity-e2e.ps1` 两道跨仓闸门不受影响；装配层三槽位与隔离机制也不动。
+2. **state 键是 `provider|id`**：`scripts/patrol-state.ps1` 兼容读旧格式（只有 id 的记录照样能读，写一律新格式）；**同一个 id 在本轮撞车时不套用 legacy 键**，宁可当没跑过也不猜。
+3. **写回按 provider 分组、一家一单**：一轮一份计划、逐行带 provider 与 target；`-Target` 多 provider 用 `providerA=目标A,providerB=目标B` 映射，多 provider 给单值或映射漏一家即 `exit 2` 拒绝出计划（写手零调用）。某家 provider 缺凭据 / 装配失败 → 该家 SKIP、其余照跑；一个都没跑起来 → 整轮 exit 1。
