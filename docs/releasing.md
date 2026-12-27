@@ -1,4 +1,4 @@
-# 发布与安装（v0.4.0）
+# 发布与安装（v0.5.0）
 
 > 本仓没有 `package.json`，也没有编译步骤：**发布物 = 仓库受控文件的 zip 归档**。
 > 因此发布流程只有三件事：改版本、跑门禁、打包并自证。本文是这条流程的唯一操作手册；
@@ -10,9 +10,9 @@
 
 | 事实源 | 形态 | 谁改 |
 |---|---|---|
-| `VERSION` | 单行 `0.4.0`（`x.y.z`，无 `v` 前缀） | 发布人，每次发布一处 |
-| `CHANGELOG.md` | `## [0.4.0] - 2026-12-26` 一节 | 发布人，与 VERSION 同步 |
-| git tag | `v0.4.0`（带 `v`） | **维护者验收后手工打**，脚本不 tag、不 push |
+| `VERSION` | 单行 `0.5.0`（`x.y.z`，无 `v` 前缀） | 发布人，每次发布一处 |
+| `CHANGELOG.md` | `## [0.5.0] - 2026-12-27` 一节 | 发布人，与 VERSION 同步 |
+| git tag | `v0.5.0`（带 `v`） | **维护者验收后手工打**，脚本不 tag、不 push |
 
 `VERSION` 是唯一事实源：`scripts/build-release.ps1 -Version <x.y.z>` 只做一致性确认，
 值不同直接失败——不允许用命令行参数偷偷改版本。
@@ -125,7 +125,7 @@ pwsh -NoProfile -File tests/verify-bitable-live.ps1 -Live     # 真读方向表 
 | `verify-item-contract-parity.ps1` | `summary pass=1 fail=0 skip=0` + `RESULT: PASS`（无兄弟仓时 `skip=1`，不算红） | `RESULT: FAIL` |
 | `verify-item-parity-e2e.ps1` | `summary items=10 fields-per-item=21 diffs=0` + `RESULT: PASS`（无兄弟仓或无 node ≥ 22.6 时 `RESULT: SKIP`，不算红） | `RESULT: FAIL`（任一字段不等 / 右侧解析报错 / selftest 未过） |
 | `verify-no-secrets.ps1` | `summary pass=12 fail=0 skip=0 hits=0` | `fail>0` 或 `hits>0` |
-| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.4.0 受控文件 82，干净安装即 `checked=82 ok=82`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
+| `verify-install-drift.ps1` | `summary selftest pass=19 fail=0` + `RESULT: PASS`；实检时另加 `summary checked=<N> ok=<N> fail=0`（0.5.0 受控文件 82，干净安装即 `checked=82 ok=82`） | `selftest fail>0`，或实检 `fail>0`（缺文件 / content / bom / extra / unreadable 任一） |
 | `verify-install-sync.ps1` | `summary pass=13 fail=0` + `RESULT: PASS` | `fail>0` |
 | `verify-ci-gate-parity.ps1` | `summary pass=12 fail=0` + `RESULT: PASS` | `fail>0`（CI 与本清单不同源即红，并点名差哪一道） |
 | `verify-release-readiness.ps1` | `summary pass=18 skip=0 fail=0` + `RESULT: PASS`（CI 浅克隆下 C 组一条 SKIP → `pass=17 skip=1 fail=0`） | `fail>0`（版本 / 受控文件数 / 归档记录 / §6 tag 名任一处口径打架即红） |
@@ -466,7 +466,7 @@ pwsh -NoProfile -File <repo>\scripts\sync-install.ps1 -InstalledPath $skillDir  
 pwsh -NoProfile -File <repo>\tests\verify-install-sync.ps1
 ```
 
-- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.4.0 为 82；
+- **PASS 判定**：`summary checked=<N> ok=<N> fail=0` + `RESULT: PASS`（`N` = HEAD 受控文件数，0.5.0 为 82；
   少装一个文件会变成 `missing` 并 `fail=1`）。`ok` 只数**受控文件**里没被点名的个数，清单外多出的
   `extra` 不计入——所以装了本地扩展时 `ok` 仍等于 `checked`，不会出现负数。`N` 随 HEAD 增长，**别把它当常量背**——对不上就先 `git ls-tree -r HEAD | measure` 再判断是不是真缺文件。
 - **`exit 1`**：有漂移，逐条 `[FAIL] <kind> <path>` 点名。`kind` 只有六种：`missing`（缺文件）、
@@ -621,8 +621,8 @@ pwsh -NoProfile -File scripts/adapter-contract-test.ps1 -Provider tencent-docs
 ## 6. 打 tag 与发布（维护者手工，脚本不做）
 
 ```bash
-git tag -a v0.4.0 -m "patrol-scaffold 0.4.0"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "patrol-scaffold 0.5.0"
+git push origin v0.5.0
 ```
 
 前提：§1 门禁全绿 + §2 归档 `RESULT: PASS` + `git status --short` 只剩**已知**改动。

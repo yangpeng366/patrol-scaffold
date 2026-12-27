@@ -9,6 +9,41 @@
 
 （暂无未发布条目；最新已发布版本见下方。）
 
+## [0.5.0] - 2026-12-27
+
+主题：**一轮可以读多个 provider 了**。此前 `patrol-loop.ps1` 的 provider 选择面只有一个标量
+（`$env:PATROL_ADAPTER`），想同时看两张表只能手工跑两轮再合并 digest——而合并的 digest 没有行级归属，
+写回层会按整份一个 provider 去写，**可能写错表**。本轮把这条真缺口补掉。
+
+### Added
+
+- **`-Adapters` 与逗号分隔**：`-Adapters 'bitable,local-json'`（参数优先于环境变量）或
+  `$env:PATROL_ADAPTER='bitable,local-json'` 即可一轮读多家；**单值行为一字不变**。
+- **行级 provider 归属**：每行带运行时字段 `provider`——它是**运行上下文**（这一轮是谁读的），
+  不是源行自带的属性，所以**不进 item 契约**（`schemas/item.schema.json` 一个字未改，兄弟仓
+  `dsh-patrol` 不用动，两道跨仓闸门不受影响）。
+- **运行态键带 provider**：state 记录写成 `provider|id`；旧格式（只有 id）照样能读，且**只在**本轮该 id
+  不撞车时才套用——撞车时宁可当「没跑过」，也不把别家的运行态写到这一行上。
+- **写回按行分派**：`-Target` 支持映射形态 `providerA=目标A,providerB=目标B`（单值形态与 0.3.0 一字不差）；
+  计划逐行带 provider 与 target，幂等键按 `provider|target` 分开（同名 id 两家不同键），写手按 provider
+  分组、一家一单。
+- **缺目标即拒**：多 provider 却只给一个 `-Target`、或映射漏了某家 → `exit 2` 拒绝出计划，写手零调用。
+  宁可不做，也不写错表。
+- **新闸门**：`tests/verify-multi-provider-round.ps1`（21 条断言）：双 provider 轮次、行级归属、state 复合键、
+  按 provider 分派、缺目标即拒、legacy 单 provider digest 仍照旧走。
+
+### Changed
+
+- digest 顶层新增 `providers` 数组与 `byProvider` 分项，行内新增 `provider` 列；单 provider 时 `method` 仍是
+  那个 provider 名（老下游照读），多家时是逗号拼的名字——老写回层拿它去装配会直接失败（fail-closed），
+  而不是把某家的行送进别家。
+- 某家 provider 缺凭据 / 装配失败 → 该家记 SKIP、其余照跑；一个都没跑起来 → 整轮 `exit 1`。
+
+### Known limits
+
+- **真方向表的真实写回仍未实测**（需专用演练表 + 人工批准 + `base:record:update` 权限）。
+- 多 provider 的写回只认 `-Target` 映射里**显式给出**的目标；没给目标的那家不会「自动认领」某张表。
+
 ## [0.4.0] - 2026-12-26
 
 主题：**人工写回有了逃生口，日程三态不再被压平成一档**。0.3.0 把「停跑行不该被写回」落成
